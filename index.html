@@ -28206,8 +28206,8 @@
       }
       var routeCrowdingExplanation = '정류장에 도착하기 전 탑승 비율입니다. 타기 전에 버스가 얼마나 붐빌지 참고해 주세요.';
       var routeArrivalExplanation = '예상 도착 시간입니다. 실제 상황은 다를 수 있습니다.';
-      // etaOnly: the title of the arrival column alone (a list with no crowding values that
-      // still stands beside lists with the titles: an assumed departure's).
+      // The titles over the stop list. The arrival title ("도착") is always there; the crowding
+      // title only over a list that has crowding values (etaOnly: the arrival title alone).
       function routeStopsColumnsHtml(etaOnly) {
         function heading(label, text) {
           return '<span class="route-stop-metric-title"><button type="button" class="route-stop-info" data-metric-explanation="' + escapeAttr(text) + '" aria-label="' + label + ' 계산 안내" aria-expanded="false">' + label + '</button></span>';
@@ -28216,7 +28216,9 @@
         return '<div class="route-stop-columns"><span aria-hidden="true"></span>' + heading('혼잡도', routeCrowdingExplanation) + heading('도착', routeArrivalExplanation) + '</div>';
       }
       function wrapRouteStopsHtml(html, hasCrowding) {
-        return hasCrowding ? '<div class="route-stop-table with-crowding">' + routeStopsColumnsHtml() + html + '</div>' : html;
+        return hasCrowding
+          ? '<div class="route-stop-table with-crowding">' + routeStopsColumnsHtml() + html + '</div>'
+          : '<div class="route-stop-table eta-only">' + routeStopsColumnsHtml(true) + html + '</div>';
       }
       function crowdingHtml(stop, reserveSpace) {
         if (stop && stop.crowding_state === 'unavailable') return '<span class="route-stop-crowding-placeholder" role="status" aria-label="혼잡도 정보를 확인할 수 없습니다">–</span>';
@@ -45865,9 +45867,7 @@
           });
       }
 
-      // etaTitle: when no stop carries a crowding value, still draw the title of the arrival
-      // column (도착), as the list of an assumed departure does beside the other departures' lists.
-      function buildRouteStopsHtml(option, routeStops, departureTime, isDepart, etaTitle) {
+      function buildRouteStopsHtml(option, routeStops, departureTime, isDepart) {
         var rows = Array.isArray(routeStops) ? routeStops : [];
         if (!rows.length) return '-';
         var hasCrowding = rows.some(hasStopCrowding);
@@ -45905,9 +45905,6 @@
           '</span>';
           return '<div class="route-stop-item' + ((isBoardStop || isAlightStop) ? ' highlight' : ' is-muted') + '"><div class="route-stop-line"><span class="route-stop-label">' + stopLabel + '</span><span class="route-stop-metrics">' + crowdingHtml(stop, hasCrowding) + etaHtml + '</span></div></div>';
         }).join('');
-        if (!hasCrowding && etaTitle === true) {
-          return '<div class="route-stop-table eta-only">' + routeStopsColumnsHtml(true) + html + '</div>';
-        }
         return wrapRouteStopsHtml(html, hasCrowding);
       }
 
@@ -46286,13 +46283,12 @@
         } else if (!state.detail) {
           list.innerHTML = '<div class="route-stops-assumed-note">불러오는 중입니다.</div>';
         } else {
-          // An assumed departure has no crowding value: its list has no crowding column, like
-          // a route without crowding values. The title of the arrival column stays when the
-          // card's other departures have titles. No departure time is passed on: its times are not links.
+          // An assumed departure has no crowding value: its list has the arrival title alone,
+          // like any list without crowding values. No departure time is passed on: its times are not links.
           var stops = (state.detail.route_stops || []).map(function(stop) {
             return Object.assign({}, stop, { crowding: null, crowding_state: '' });
           });
-          list.innerHTML = buildRouteStopsHtml(option, stops, '', !!state.isDepart, !!state.columns);
+          list.innerHTML = buildRouteStopsHtml(option, stops, '', !!state.isDepart);
         }
       }
       function clearRouteDispatchExtraSelection(card, option) {
@@ -46322,11 +46318,8 @@
         if (option.__dispatchExtra && option.__dispatchExtra.time === extra.departure_time) return;
         var dayType = String(option.day_type || selectedDayType);
         var dateText = getTodayKstDateText();
-        var listNow = card && card.querySelector('.route-detail-panel .route-stops-list');
         var state = { time: extra.departure_time, detail: null, error: '', vehicle: null, baseTime: routeDispatchShownTime(option),
-          isDepart: typeof currentIsDepart !== 'undefined' && !!currentIsDepart,
-          // The column titles the stop list shows now stay for this departure.
-          columns: !!(listNow && listNow.querySelector('.route-stop-columns')) };
+          isDepart: typeof currentIsDepart !== 'undefined' && !!currentIsDepart };
         option.__dispatchExtra = state;
         // Its vehicles: asked for like any departure's (the server answers for a departure of today's dispatch).
         var vehicleKey = vehicleAssignmentRequestKey(option.route_id, dayType, extra.departure_time);
