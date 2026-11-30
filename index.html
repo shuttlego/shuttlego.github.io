@@ -1066,6 +1066,8 @@
     }
     .time-picker-confirm:hover { background: #10217F; }
     .time-picker-modal.show { display: block; }
+    /* The fold of the two extra searches: only a phone shows its title; elsewhere the searches are always open. */
+    .time-extra-search-toggle { display: none; }
 
     /* PC: 모달을 출발 시계 바로 아래에, 더 넓게 */
     @media (min-width: 769px) {
@@ -1094,14 +1096,72 @@
         padding: 20px 16px calc(env(safe-area-inset-bottom) + 16px);
         max-height: calc(100vh - 8px);
         max-height: min(92dvh, calc(100dvh - 8px));
+        overflow: hidden;
+        box-sizing: border-box;
+      }
+      /* The title and the confirm button stay; what is between them scrolls. */
+      .time-picker-modal.show {
+        display: flex;
+        flex-direction: column;
+      }
+      .time-picker-header,
+      .time-picker-confirm {
+        flex: 0 0 auto;
+      }
+      .time-picker-body {
+        flex: 1 1 auto;
+        min-height: 0;
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
         overscroll-behavior: contain;
-        box-sizing: border-box;
+        padding-bottom: 4px;
       }
+      .time-picker-confirm { margin-top: 12px; }
       .time-picker-header {
         align-items: flex-start;
       }
+      .time-extra-search { margin-top: 10px; }
+      .time-extra-search-toggle {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        min-height: 44px;
+        padding: 9px 10px;
+        border: 1px solid #e5e7eb;
+        border-radius: 8px;
+        background: #f8fafc;
+        color: #334155;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        text-align: left;
+        cursor: pointer;
+      }
+      .time-extra-search-title { flex: 1 1 auto; min-width: 0; }
+      .time-extra-search-state {
+        flex: 0 0 auto;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: #e0e7ff;
+        color: #1428a0;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .time-extra-search-state[hidden] { display: none; }
+      .time-extra-search-arrow {
+        flex: 0 0 auto;
+        width: 7px;
+        height: 7px;
+        margin-right: 4px;
+        border-right: 2px solid #64748b;
+        border-bottom: 2px solid #64748b;
+        transform: rotate(45deg);
+        transition: transform .15s ease;
+      }
+      .time-extra-search.is-open .time-extra-search-arrow { transform: rotate(-135deg); }
+      .time-extra-search:not(.is-open) .time-extra-search-body { display: none; }
+
       .time-picker-modal.modal-pull-dragging {
         transition: none;
       }
@@ -6692,6 +6752,24 @@
       overflow: visible;
       text-overflow: clip;
     }
+    /* A badge of the route kind beside the route name (the source's "Q-Pass" routes). */
+    .route-option-card .route-kind-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 20px;
+      padding: 0 8px;
+      margin-left: 6px;
+      border-radius: 999px;
+      background: #eef2ff;
+      color: #1428a0;
+      border: 1px solid #9aa8ff;
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
     .route-option-card .route-estimated-badge {
       display: inline-flex;
       align-items: center;
@@ -6926,16 +7004,19 @@
       min-width: 0;
       cursor: pointer;
     }
+    /* The whole route name is shown: a long one moves under the badges and wraps. */
     .route-option-card.has-time-summary .route-name {
-      flex-wrap: nowrap;
-      overflow: hidden;
-      white-space: nowrap;
+      flex-wrap: wrap;
+      overflow: visible;
+      white-space: normal;
+      row-gap: 4px;
     }
     .route-option-card.has-time-summary .route-name-text {
       min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      overflow: visible;
+      text-overflow: clip;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     .route-option-card .route-card-actions {
       width: 100%;
@@ -8193,19 +8274,28 @@
       color: #555;
       margin-bottom: 8px;
     }
+    /* Each time is a small box (5px at the sides), so one with a background keeps the rhythm
+       of the list; the gap and the negative margin leave the text where it was. */
     .route-detail-panel .departure-times {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px 12px;
+      gap: 6px 2px;
+      margin-left: -5px;
+      margin-right: -5px;
       font-size: 13px;
       color: #333;
     }
     .route-detail-panel .departure-times .time-item {
-      padding: 2px 0;
+      padding: 2px 5px;
+      border-radius: 5px;
     }
+    /* The selected departure: bold and underlined. */
     .route-detail-panel .departure-times .time-item.current {
       font-weight: 700;
       color: #000;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      text-decoration-thickness: 1.5px;
     }
     .route-detail-panel .route-extra-info {
       font-size: 12px;
@@ -8282,6 +8372,23 @@
       background: #fff1f2;
       color: #be123c;
     }
+    /* The class of the bus with its seats (issue #110): the look of the status badge before it, pressable for its explanation. */
+    .route-vehicle-class {
+      display: inline-flex;
+      align-items: center;
+      min-height: 20px;
+      margin-left: 3px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: #eef2ff;
+      color: #273aa7;
+      font-size: 10px;
+      font-weight: 700;
+      vertical-align: 1px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .route-vehicle-class:focus-visible { outline: 2px solid #1428a0; outline-offset: 2px; }
     .route-vehicle-status.is-muted {
       background: #f1f5f9;
       color: #64748b;
@@ -10556,7 +10663,6 @@
     }
     .route-detail-panel .departure-times .time-item {
       cursor: pointer;
-      text-decoration: none;
     }
     .route-detail-panel .departure-times .time-item.pending {
       position: relative;
@@ -10598,10 +10704,177 @@
     @media (prefers-reduced-motion: reduce) {
       .route-departure-pending-spinner { animation: none; }
     }
-    .route-detail-panel .departure-times .time-item.origin {
+    /* Marks on a departure of the timetable panel. The element's text stays the departure time:
+       - a number at the top right: the departure runs on some weekdays only (server switch
+         departure_run_days); the line under the list says which (data-day-ref)
+       - a plus at the top right: it is only in today's dispatch (.time-item-extra)
+       - a background: today's dispatch lists it (.is-dispatched, server switch dispatch_marks);
+         a departure that is only in today's dispatch is dispatched too, so it has both
+       The number and the plus are drawn by CSS; the pseudo-element is an inline block, so the
+       underline of the selected time does not run under it. */
+    .route-detail-panel { --dispatch-confirmed-bg: #cfdcff; }
+    .route-detail-panel .departure-times .time-item[data-day-ref]::after {
+      content: attr(data-day-ref);
+      display: inline-block;
+      margin-left: 1px;
+      vertical-align: 6px;
+      font-size: 10px;
+      font-weight: 800;
+      line-height: 1;
+      color: #b45309;
+      text-decoration: none;
+    }
+    .route-detail-panel .departure-times .time-item.is-dispatched,
+    .route-detail-panel .departure-times .time-item-extra { background: var(--dispatch-confirmed-bg); }
+    .route-detail-panel .departure-times .time-item-extra::after {
+      content: "+";
+      display: inline-block;
+      margin-left: 1px;
+      color: #1428a0;
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 1;
+      vertical-align: 6px;
+      text-decoration: none;
+    }
+    /* The line under the list: what the marks of this list mean. */
+    .route-detail-panel .departure-legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 12px;
+      margin-top: 8px;
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: #64748b;
+    }
+    .route-detail-panel .departure-legend .legend-entry {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+    .route-detail-panel .departure-legend .legend-day-ref {
+      color: #b45309;
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .route-detail-panel .departure-legend .legend-chip {
+      display: inline-block;
+      width: 16px;
+      height: 11px;
+      border-radius: 3px;
+      background: var(--dispatch-confirmed-bg);
+    }
+    .route-detail-panel .departure-legend .legend-plus {
+      padding: 0 4px;
+      border-radius: 3px;
+      background: var(--dispatch-confirmed-bg);
+      color: #1428a0;
+      font-size: 12px;
+      font-weight: 800;
+      font-style: normal;
+      line-height: 1.1;
+    }
+    /* The (i) of a legend entry and its explanation are the ones next to the bus position
+       (.route-live-info and .route-live-reason-tooltip in vehicle-positions.css): the same
+       declarations, kept equal by tests/test_route_dispatch_ui.py. The negative margin only
+       keeps the 22px button from making the legend line taller. */
+    .route-detail-panel .departure-legend .legend-help { display: inline-flex; align-items: center; justify-content: center; position: relative; width: 22px; height: 22px; flex: 0 0 22px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+    .route-detail-panel .departure-legend .legend-help { margin: -4px -3px -4px -4px; }
+    .route-detail-panel .departure-legend .legend-help::after { content: ''; position: absolute; inset: -5px; }
+    .route-detail-panel .departure-legend .legend-help img { width: 15px; height: 15px; }
+    .route-detail-panel .departure-legend .legend-help:focus-visible { outline: 2px solid #1428a0; outline-offset: 2px; border-radius: 50%; }
+    .legend-help-tooltip { position: fixed; z-index: 100000; padding: 8px 10px; border-radius: 6px; background: #17212ef5; color: #fff; font-family: var(--shuttle-font-sans, sans-serif); font-size: 12px; font-weight: 400; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; box-shadow: 0 4px 14px #0003; }
+    .route-days-badge {
+      display: inline-flex;
+      align-items: center;
+      margin-left: 4px;
+      flex: 0 0 auto;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: #fef3c7;
+      color: #92400e;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 16px;
+      white-space: nowrap;
+      vertical-align: 1px;
+    }
+    .route-days-badge[hidden] { display: none; }
+    .run-day-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin: -6px 0 14px;
+    }
+    .run-day-row[hidden] { display: none; }
+    .run-day-row .run-day-title {
+      flex: 0 0 auto;
+      font-size: 13px;
+      font-weight: 600;
+      color: #475569;
+      margin-right: 2px;
+    }
+    .run-day-row .run-day-btn {
+      flex: 1 1 auto;
+      min-height: 36px;
+      padding: 6px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      background: #fff;
+      color: #334155;
+      font-size: 14px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .run-day-row .run-day-btn[aria-pressed="true"] {
+      border-color: #1428a0;
+      background: #eef2ff;
+      color: #1428a0;
+      font-weight: 700;
+    }
+    .run-day-row .run-day-hint {
+      flex: 1 1 100%;
+      font-size: 12px;
+      color: #64748b;
+      line-height: 1.4;
+    }
+    .route-detail-panel .departure-times .time-item-extra {
+      padding: 2px 5px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    /* A departure that is only in today's dispatch, selected: it looks like the selected
+       departure, the timetable's own selected one steps back, and what belongs to that one
+       alone (its vehicles) is put away. */
+    .route-detail-panel .departure-times .time-item-extra.active {
+      font-weight: 700;
+      color: #000;
       text-decoration: underline;
       text-underline-offset: 3px;
       text-decoration-thickness: 1.5px;
+    }
+    .route-detail-panel.has-extra-selected .departure-times .time-item.current {
+      font-weight: 400;
+      color: inherit;
+      text-decoration: none;
+    }
+    .route-detail-panel .route-stops-list .route-stops-assumed-note {
+      padding: 6px 0;
+      font-size: 12px;
+      color: #64748b;
+    }
+    .route-detail-panel .route-dispatch-note {
+      margin-top: 6px;
+      font-size: 11px;
+      line-height: 1.45;
+      color: #64748b;
+    }
+    .route-detail-panel .route-dispatch-note .route-dispatch-note-mark {
+      color: #1428a0;
+      font-weight: 700;
     }
     .route-detail-panel .route-detail-note {
       margin-top: 14px;
@@ -10638,6 +10911,8 @@
     .route-stop-table.with-crowding .route-stop-crowding-placeholder,
     .route-stop-table.with-crowding .route-stop-eta { justify-self: end; }
     .route-stop-columns { padding-bottom: 5px; color: #64748b; font-weight: 500; }
+    /* The arrival title alone, over a plain list (no crowding column). */
+    .route-stop-columns.eta-only { display: flex; justify-content: flex-end; }
     .route-stop-metric-title { display: inline-flex; align-items: center; justify-self: end; gap: 4px; white-space: nowrap; }
     .route-stop-info, .home-ranking-info { display: inline-flex; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
     .route-stop-info { font: inherit; align-items: center; min-height: 24px; }
@@ -11135,6 +11410,8 @@
     <div class="time-picker-header">
       <h2 class="time-picker-title">요일 / 시간 선택</h2>
     </div>
+    <!-- On a phone the title above and the confirm button below stay put; this part scrolls. -->
+    <div class="time-picker-body" id="timePickerBody">
     <div class="route-kind-section">
       <span class="route-kind-label" id="routeKindLabel">노선 종류</span>
       <div class="route-kind-options" id="routeKindOptions" role="group" aria-labelledby="routeKindLabel">
@@ -11154,6 +11431,14 @@
           <span class="time-basis-btn-desc">선택한 시각까지 도착 가능한 셔틀을 찾습니다.</span>
         </button>
       </div>
+      <!-- On a phone the two searches below are folded under this title; on a PC they are always shown. -->
+      <div class="time-extra-search" id="timeExtraSearch">
+      <button type="button" class="time-extra-search-toggle" id="timeExtraSearchToggle" aria-expanded="false" aria-controls="timeExtraSearchBody">
+        <span class="time-extra-search-title">대중교통 연계 / 셔틀 환승 검색</span>
+        <span class="time-extra-search-state" id="timeExtraSearchState" hidden>사용 중</span>
+        <span class="time-extra-search-arrow" aria-hidden="true"></span>
+      </button>
+      <div class="time-extra-search-body" id="timeExtraSearchBody">
       <div class="time-transfer-option">
         <label class="time-transfer-toggle" for="timeTransitSearchCheckbox">
           <input type="checkbox" id="timeTransitSearchCheckbox" />
@@ -11181,6 +11466,8 @@
           </div>
         </div>
       </div>
+      </div>
+      </div>
     </div>
     <div class="time-picker-actions">
       <button type="button" class="time-picker-five" id="timePickerFive">05:00</button>
@@ -11199,6 +11486,8 @@
         <div class="time-picker-selection-band" aria-hidden="true"></div>
         <div class="time-picker-items" id="timePickerMinuteList"></div>
       </div>
+    </div>
+    <div class="run-day-row" id="runDayRow" role="group" aria-label="평일 요일 선택" hidden></div>
     </div>
     <button type="button" class="time-picker-confirm" id="timePickerConfirm">확인</button>
   </div>
@@ -11877,6 +12166,9 @@
       // route's; `saved` keeps the user's own, put back on leaving. Never stored.
       var contextRouteFocus = null;
       var siteDayTypesById = {};
+      // route_id -> badge for the few routes that carry one (sent with the site list).
+      var routeBadgesById = {};
+      var ROUTE_BADGE_LABELS = { qpass: 'Q-Pass' };
       var sitePickerDraftIds = null;
       var currentRouteSearchSites = null;
       // Per-site statuses of the last multi-site transfer search (#102 phase 2), else null.
@@ -15186,6 +15478,9 @@
       }
 
       function getFavoriteBadgeInfo(item) {
+        if (item && item.favorite_state === 'inactive') {
+          return { label: '없어진 편', className: 'unavailable' };
+        }
         if (item && item.available === false) {
           return { label: '존재하지 않음', className: 'unavailable' };
         }
@@ -15221,7 +15516,7 @@
 
       function getCompactDayTypeLabel(dayType) {
         var label = getFavoriteDayTypeLabel(dayType);
-        if (/^d-?day$/i.test(label) || label.indexOf('패밀리') >= 0 || label.indexOf('디데이') >= 0) return 'D/F';
+        if (/^d-?day$/i.test(label) || label.indexOf('패밀리') >= 0 || label.indexOf('디데이') >= 0) return 'F/D';
         return label;
       }
 
@@ -15249,6 +15544,9 @@
         if (siteName) parts.push(siteName);
         if (dayTypeLabel) parts.push(dayTypeLabel);
         if (departureTime) parts.push(departureTime + ' ' + timeSuffix);
+        // The saved departure runs on some weekdays only.
+        var daysLabel = runDaysLabel(item && item.selected_route_run_days);
+        if (daysLabel) parts.push(daysLabel);
         return parts.join(' · ');
       }
 
@@ -15306,10 +15604,14 @@
         subline.textContent = buildFavoriteRouteFlowText(favorite);
         card.appendChild(subline);
 
-        if (favorite.current_route_update_message) {
+        var favoriteNoteText = favorite.favorite_state === 'inactive'
+          ? String(favorite.inactive_message || '시간표에서 없어진 편입니다')
+          : String(favorite.current_route_update_message || '');
+        if (favoriteNoteText) {
           var note = document.createElement('div');
-          note.className = 'home-favorite-note' + (favorite.current_route_available === false ? ' unavailable' : '');
-          note.textContent = String(favorite.current_route_update_message || '');
+          note.className = 'home-favorite-note' +
+            (favorite.current_route_available === false || favorite.favorite_state === 'inactive' ? ' unavailable' : '');
+          note.textContent = favoriteNoteText;
           card.appendChild(note);
         }
 
@@ -16315,10 +16617,13 @@
           detail.textContent = buildFavoriteRouteFlowText(favorite);
           main.appendChild(detail);
 
-          if (favorite.current_route_update_message) {
+          var favoriteWarningText = favorite.favorite_state === 'inactive'
+            ? String(favorite.inactive_message || '시간표에서 없어진 편입니다')
+            : String(favorite.current_route_update_message || '');
+          if (favoriteWarningText) {
             var warning = document.createElement('div');
             warning.className = 'route-favorite-warning';
-            warning.textContent = String(favorite.current_route_update_message || '');
+            warning.textContent = favoriteWarningText;
             main.appendChild(warning);
           }
 
@@ -17712,10 +18017,20 @@
         updateRouteModeHeader();
       }
 
-      function ensureContextDayTypeSelected(dayType) {
+      function ensureContextDayTypeSelected(dayType, runDay) {
         var desiredDayType = String(dayType || '').trim();
         if (!desiredDayType) return;
         initialDayTypeSelectionPending = false;
+        // A context names its weekday choice only when the user had picked one; without it
+        // the choice follows today. A Monday-type context becomes "평일 · 월요일" (see
+        // applyAvailableDayTypes).
+        var contextRunDay = normalizeRunDay(runDay);
+        if (desiredDayType === 'monday' && weekdayChoiceAvailable()) {
+          desiredDayType = 'weekday';
+          contextRunDay = contextRunDay && contextRunDay !== 'auto' ? contextRunDay : 'mon';
+        }
+        selectedRunDay = contextRunDay || 'auto';
+        pendingRunDay = selectedRunDay;
         var hasDesired = DAY_TYPE_OPTIONS.some(function(option) {
           return String(option && option.value || '') === desiredDayType;
         });
@@ -17765,7 +18080,7 @@
         return refreshDayTypeOptionsForSite(selectedSiteId || siteId || '0000011', { preserveDayType: dayType })
           .catch(function() { return true; })
           .then(function() {
-            ensureContextDayTypeSelected(dayType);
+            ensureContextDayTypeSelected(dayType, resolvedContext.run_day);
             var timeMatch = departureText.match(/^(\d{1,2}):(\d{2})$/);
             if (timeMatch) {
               departureTime.h = Math.max(0, Math.min(23, Number(timeMatch[1]) || 0));
@@ -17850,6 +18165,9 @@
           site_id: siteId,
           site_ids: Array.isArray(recent.site_ids) && !equalSitesEnabled() ? recent.site_ids : null,
           day_type: dayType,
+          // Only a weekday the user picked is kept with a search; without it the search is
+          // repeated for today's day.
+          run_day: normalizeRunDay(recent.run_day),
           direction: direction,
           time_basis: String(recent.time_basis || selectedRouteTimeBasis || 'depart_at'),
           route_kind: normalizeRouteKind(recent.route_kind),
@@ -18952,6 +19270,12 @@
         var dayLabel = DAY_TYPE_LABEL_MAP[selectedDayType] || selectedDayType || '평일';
         var shortLabel = DAY_TYPE_SHORT_MAP[selectedDayType] || dayLabel;
         var fullLabel = selectedDayType === 'familyday' ? shortLabel : dayLabel;
+        var runDayLabel = runDaySelectionLabel();
+        if (runDayLabel) {
+          // "평일 · 화–목": the weekday timetable narrowed to a group of days, or all of it.
+          fullLabel = dayLabel + ' · ' + runDayLabel;
+          shortLabel = runDayLabel === '전체' ? shortLabel : runDayLabel;
+        }
         if (isArrivalByRouteTimeBasis(selectedRouteTimeBasis)) {
           departureTriggerText.setAttribute('data-full', fullLabel + ' ' + timeStr + ' 도착');
           departureTriggerText.setAttribute('data-mid', shortLabel + ' ' + timeStr + ' 도착');
@@ -19293,6 +19617,7 @@
         });
         buildTimePickerWheels();
         pendingDayType = selectedDayType;
+        pendingRunDay = selectedRunDay;
         updateTransferSiteLimitNotice();
         pendingRouteTimeBasis = selectedRouteTimeBasis;
         pendingRouteKind = selectedRouteKind;
@@ -19310,6 +19635,10 @@
         }
         buildDayTypeWheel();
         syncTimeBasisPickerUi();
+        // The fold opens by itself when one of its searches is on; otherwise it starts closed.
+        setTimeExtraSearchOpen(!!(pendingShuttleTransferSearch || pendingTransitSearch));
+        var timePickerBody = document.getElementById('timePickerBody');
+        if (timePickerBody) timePickerBody.scrollTop = 0;
         var triggerEl = departureTrigger;
         if (isMobile()) {
           timePickerModal.style.top = '';
@@ -19336,6 +19665,21 @@
           updateTimePickerSelectedClasses();
         });
       }
+      function setTimeExtraSearchOpen(open) {
+        var fold = document.getElementById('timeExtraSearch');
+        var toggle = document.getElementById('timeExtraSearchToggle');
+        if (fold) fold.classList.toggle('is-open', !!open);
+        if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+      (function bindTimeExtraSearchToggle() {
+        var toggle = document.getElementById('timeExtraSearchToggle');
+        if (!toggle) return;
+        toggle.addEventListener('click', function(evt) {
+          evt.preventDefault();
+          var fold = document.getElementById('timeExtraSearch');
+          setTimeExtraSearchOpen(!(fold && fold.classList.contains('is-open')));
+        });
+      })();
       function closeTimePickerModal() {
         timePickerOpenGeneration++;
         [dayTypeList, timePickerHourList, timePickerMinuteList].forEach(cancelWheelSnap);
@@ -19359,6 +19703,7 @@
         updateTimePickerSelectedClasses();
         var requestedSiteId = selectedSiteId;
         var requestId = ++timePickerNowRequestSerial;
+        pendingRunDay = 'auto';      // "now" is today's day too
         applyCurrentDayToPicker(DAY_TYPE_OPTIONS.map(function(opt) { return opt.value; }), now);
         return fetchDayTypesForDate(requestedSiteId, now).then(function(data) {
           if (requestId !== timePickerNowRequestSerial || requestedSiteId !== selectedSiteId ||
@@ -19398,6 +19743,7 @@
           // with the values just chosen: the search is run again from the stop as usual.
           var focusSaved = contextRouteFocus.saved;
           var changedInFocus = h !== departureTime.h || m !== departureTime.m || pendingDayType !== selectedDayType ||
+            (pendingDayType === 'weekday' && resolveRunDay(pendingRunDay) !== resolveRunDay(selectedRunDay)) ||
             normalizeRouteTimeBasis(pendingRouteTimeBasis) !== normalizeRouteTimeBasis(focusSaved.timeBasis) ||
             normalizeRouteKind(pendingRouteKind) !== normalizeRouteKind(focusSaved.routeKind) ||
             !!pendingShuttleTransferSearch !== !!focusSaved.transfer || !!pendingTransitSearch !== !!focusSaved.transit ||
@@ -19411,6 +19757,8 @@
         departureTime.h = h;
         departureTime.m = m;
         var dayChanged = (pendingDayType !== selectedDayType);
+        // The weekday choice changes the search only when it names another group of days.
+        var runDayBefore = currentRunDay();
         var kindChanged = normalizeRouteKind(pendingRouteKind) !== selectedRouteKind;
         var basisChanged = (normalizeRouteTimeBasis(pendingRouteTimeBasis) !== normalizeRouteTimeBasis(selectedRouteTimeBasis));
         var nextTransferEnabled = !!pendingShuttleTransferSearch;
@@ -19424,6 +19772,8 @@
           nextTransferMax !== normalizeShuttleTransferMaxTransfers(selectedShuttleTransferMaxTransfers)
         );
         selectedDayType = pendingDayType;
+        selectedRunDay = normalizeRunDay(pendingRunDay) || 'auto';
+        if (currentRunDay() !== runDayBefore) dayChanged = true;
         selectedRouteTimeBasis = normalizeRouteTimeBasis(pendingRouteTimeBasis);
         selectedRouteKind = normalizeRouteKind(pendingRouteKind);
         selectedShuttleTransferSearch = nextTransferEnabled;
@@ -19447,13 +19797,194 @@
         return true;
       }
 
+      // ── Weekday choice under "평일" (server switch departure_run_days) ─────────────────
+      // The weekday timetable holds the departures of every weekday; a few run on some days
+      // only. A site whose departures differ by day says which weekdays it tells apart
+      // (weekday_groups of /api/sites). "평일" is then narrowed to one group, or to all of
+      // them. The page keeps one day of the chosen group, 'all', or 'auto': 'auto' follows
+      // today (today's group on a plain weekday, every departure on any other day).
+      var RUN_DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
+      var RUN_DAY_NAMES = { mon: '월', tue: '화', wed: '수', thu: '목', fri: '금' };
+      var siteWeekdayGroupsById = {};
+      var selectedRunDay = 'auto';
+      var pendingRunDay = 'auto';
+
+      function normalizeRunDay(value) {
+        var token = String(value || '').trim().toLowerCase();
+        return token === 'all' || token === 'auto' || RUN_DAY_KEYS.indexOf(token) >= 0 ? token : '';
+      }
+      function rememberSiteWeekdayGroups(siteId, groups) {
+        var key = String(siteId || '').trim();
+        if (!key) return;
+        var clean = (Array.isArray(groups) ? groups : []).map(function(group) {
+          return (Array.isArray(group) ? group : []).map(String).filter(function(day) { return RUN_DAY_KEYS.indexOf(day) >= 0; });
+        }).filter(function(group) { return group.length > 0; });
+        if (clean.length > 1) siteWeekdayGroupsById[key] = clean;
+        else delete siteWeekdayGroupsById[key];
+      }
+      // The groups of the given sites together: two days stay in one group only where every
+      // site keeps them together. [] when no site tells weekdays apart.
+      function weekdayGroupsOfSites(siteIds) {
+        var signature = {};
+        RUN_DAY_KEYS.forEach(function(day) { signature[day] = ''; });
+        var any = false;
+        (siteIds || []).forEach(function(siteId) {
+          var groups = siteWeekdayGroupsById[String(siteId || '')];
+          if (!groups) return;
+          any = true;
+          groups.forEach(function(group, index) {
+            group.forEach(function(day) { signature[day] += '/' + index; });
+          });
+          RUN_DAY_KEYS.forEach(function(day) { signature[day] += ';'; });
+        });
+        if (!any) return [];
+        var order = [], byKey = {};
+        RUN_DAY_KEYS.forEach(function(day) {
+          if (!byKey[signature[day]]) { byKey[signature[day]] = []; order.push(signature[day]); }
+          byKey[signature[day]].push(day);
+        });
+        return order.length > 1 ? order.map(function(key) { return byKey[key]; }) : [];
+      }
+      function activeWeekdayGroups() {
+        var focus = typeof contextRouteFocus !== 'undefined' && contextRouteFocus && contextRouteFocus.siteId;
+        return weekdayGroupsOfSites(focus ? [contextRouteFocus.siteId] : getActiveSiteIds());
+      }
+      function weekdayChoiceAvailable() {
+        return activeWeekdayGroups().length > 1;
+      }
+      function runDayGroupLabel(group) {
+        if (!group || !group.length) return '';
+        if (group.length === 1) return RUN_DAY_NAMES[group[0]] + '요일';
+        return RUN_DAY_NAMES[group[0]] + '–' + RUN_DAY_NAMES[group[group.length - 1]];
+      }
+      // Text for the days of one departure, from its day bits (Monday 1 … Friday 16).
+      function runDaysLabel(mask) {
+        var value = Number(mask);
+        if (!isFinite(value) || value <= 0 || (value & 31) === 31) return '';
+        var days = RUN_DAY_KEYS.filter(function(day, index) { return (value & (1 << index)) !== 0; });
+        if (!days.length) return '';
+        if (days.length === 1) return RUN_DAY_NAMES[days[0]] + '요일만';
+        var first = RUN_DAY_KEYS.indexOf(days[0]);
+        var contiguous = days.every(function(day, index) { return RUN_DAY_KEYS.indexOf(day) === first + index; });
+        return contiguous
+          ? RUN_DAY_NAMES[days[0]] + '–' + RUN_DAY_NAMES[days[days.length - 1]]
+          : days.map(function(day) { return RUN_DAY_NAMES[day]; }).join('·');
+      }
+      // Today's weekday when today is a plain weekday (no holiday, no family day), else ''.
+      function todayRunDayKey() {
+        if (detectDayType() !== 'weekday') return '';
+        var dow = new Date(Date.now() + 9 * 60 * 60 * 1000).getUTCDay();
+        return dow >= 1 && dow <= 5 ? RUN_DAY_KEYS[dow - 1] : '';
+      }
+      function resolveRunDay(value) {
+        var token = normalizeRunDay(value) || 'auto';
+        return token === 'auto' ? (todayRunDayKey() || 'all') : token;
+      }
+      // What the requests of the current search carry: '' when "평일" is not narrowed here
+      // (another day type, or sites whose departures all run Monday to Friday). A saved or
+      // shared route is one departure: it is opened on the whole weekday timetable.
+      function currentRunDay() {
+        if (selectedDayType !== 'weekday' || !weekdayChoiceAvailable()) return '';
+        if ((typeof favoriteRouteState !== 'undefined' && favoriteRouteState.active) ||
+            (typeof sharedRouteState !== 'undefined' && sharedRouteState.active)) return 'all';
+        return resolveRunDay(selectedRunDay);
+      }
+      function currentRunDayIsAuto() {
+        return normalizeRunDay(selectedRunDay) === 'auto' && currentRunDay() !== '' &&
+          !((typeof favoriteRouteState !== 'undefined' && favoriteRouteState.active) ||
+            (typeof sharedRouteState !== 'undefined' && sharedRouteState.active));
+      }
+      function runDayQuery(prefix) {
+        var value = currentRunDay();
+        if (!value) return '';
+        return (prefix || '&') + 'run_day=' + encodeURIComponent(value) + (currentRunDayIsAuto() ? '&run_day_auto=1' : '');
+      }
+      // Label of the current choice for the search condition text: '전체' or the group's name.
+      function runDaySelectionLabel(value, groups) {
+        var token = value || currentRunDay();
+        if (!token) return '';
+        if (token === 'all') return '전체';
+        var list = groups || activeWeekdayGroups();
+        for (var i = 0; i < list.length; i += 1) {
+          if (list[i].indexOf(token) >= 0) return runDayGroupLabel(list[i]);
+        }
+        return RUN_DAY_NAMES[token] ? RUN_DAY_NAMES[token] + '요일' : '';
+      }
+      function runDaysOfOptionTime(option, timeText) {
+        var table = option && option.departure_run_days;
+        if (!table || typeof table !== 'object') return '';
+        return runDaysLabel(table[String(timeText || '').trim()]);
+      }
+      function runDaysAttr(label) {
+        return label ? ' title="' + escapeAttr(label + ' 운행') + '"' : '';
+      }
+      // Footnote numbers for the days of a list of departures: each set of days other than
+      // every weekday gets a number, in the order the list first shows it (the first marked
+      // departure reads 1). refs: departure -> number; notes: what each number means.
+      function runDayFootnotes(times, maskOf) {
+        var refs = {}, notes = [], byMask = {};
+        (times || []).forEach(function(timeText) {
+          var mask = Number(maskOf(timeText));
+          var label = runDaysLabel(mask);
+          if (!label) return;
+          var key = String(mask & 31);
+          if (!byMask[key]) {
+            notes.push({ n: notes.length + 1, label: label });
+            byMask[key] = notes.length;
+          }
+          refs[String(timeText)] = byMask[key];
+        });
+        return { refs: refs, notes: notes };
+      }
+      function runDayFootnotesHtml(notes) {
+        return (notes || []).map(function(note) {
+          return '<span class="legend-entry legend-day"><b class="legend-day-ref">' + note.n + '</b>' + escapeHtml(note.label) + '</span>';
+        }).join('');
+      }
+      // The chooser under the day wheel: shown while "평일" is on the wheel and the selected
+      // sites tell weekdays apart.
+      function syncRunDayRow() {
+        var row = document.getElementById('runDayRow');
+        if (!row) return;
+        var groups = activeWeekdayGroups();
+        if (pendingDayType !== 'weekday' || groups.length < 2) {
+          row.hidden = true;
+          row.innerHTML = '';
+          return;
+        }
+        var chosen = resolveRunDay(pendingRunDay);
+        var html = '<span class="run-day-title">평일</span>';
+        html += '<button type="button" class="run-day-btn" data-run-day="all" aria-pressed="' + (chosen === 'all' ? 'true' : 'false') + '">전체</button>';
+        groups.forEach(function(group) {
+          var on = group.indexOf(chosen) >= 0;
+          html += '<button type="button" class="run-day-btn" data-run-day="' + escapeAttr(group[0]) + '" aria-pressed="' +
+            (on ? 'true' : 'false') + '">' + escapeHtml(runDayGroupLabel(group)) + '</button>';
+        });
+        html += '<span class="run-day-hint">' + escapeHtml(chosen === 'all'
+          ? '평일에 다니는 모든 편을 보여 주고, 일부 요일에만 다니는 편에는 요일을 표시합니다.'
+          : runDaySelectionLabel(chosen, groups) + '에 다니는 편만 보여 줍니다.') + '</span>';
+        row.innerHTML = html;
+        row.hidden = false;
+      }
+      (function bindRunDayRow() {
+        var row = document.getElementById('runDayRow');
+        if (!row) return;
+        row.addEventListener('click', function(evt) {
+          var button = evt.target && evt.target.closest ? evt.target.closest('.run-day-btn') : null;
+          if (!button) return;
+          evt.preventDefault();
+          pendingRunDay = normalizeRunDay(button.getAttribute('data-run-day')) || 'all';
+          syncRunDayRow();
+        });
+      })();
+
       // ── 요일 선택 (통합 모달 내 칩) ─────────────────────────
       var DAY_TYPE_OPTIONS_BASE = [
         { value: 'weekday', label: '평일', shortLabel: '평일', desc: '월~금' },
         { value: 'monday', label: '월요일', shortLabel: '월', desc: '월요일에 배차 시간이 다른 경우' },
         { value: 'saturday', label: '토요일', shortLabel: '토', desc: '토요일' },
         { value: 'holiday', label: '휴일', shortLabel: '휴일', desc: '일요일/공휴일' },
-        { value: 'familyday', label: 'D-day / 패밀리데이', shortLabel: 'D/F', desc: '매월 21일이 있는 주의 금요일' }
+        { value: 'familyday', label: '패밀리데이 / D-day', shortLabel: 'F/D', desc: '매월 21일이 있는 주의 금요일' }
       ];
       var DAY_TYPE_OPTIONS = DAY_TYPE_OPTIONS_BASE.slice();
       var DAY_TYPE_OPTION_MAP = {};
@@ -19502,12 +20033,27 @@
         if (preserveDayType && values.indexOf(preserveDayType) < 0) {
           values.push(preserveDayType);
         }
+        if (typeof weekdayChoiceAvailable === 'function' && weekdayChoiceAvailable() && values.indexOf('weekday') >= 0) {
+          // Where "평일" can be narrowed to Monday, the separate Monday day type is not
+          // offered: "평일 · 월요일" lists every departure of a Monday, not only the routes
+          // that have a Monday timetable. Something that arrives as Monday is opened so.
+          values = values.filter(function(value) { return value !== 'monday'; });
+          if (preserveDayType === 'monday') preserveDayType = 'weekday';
+          if (selectedDayType === 'monday') { selectedDayType = 'weekday'; selectedRunDay = 'mon'; }
+          if (pendingDayType === 'monday') { pendingDayType = 'weekday'; pendingRunDay = 'mon'; }
+        }
         if (opts.currentDate) {
           selectedDayType = availableCurrentDayType(values, opts.currentDate);
           pendingDayType = selectedDayType;
         }
         if (values.indexOf(selectedDayType) < 0 && !preserveDayType) {
-          selectedDayType = 'weekday';
+          // A site whose only timetables are Saturday / holiday ones, picked while another
+          // day type is selected: one of its own day types is taken, as on the first load
+          // (availableCurrentDayType), instead of a "평일" it has no timetable for.
+          var weekendOnlySite = values.length > 0 && values.every(function(value) {
+            return value === 'saturday' || value === 'holiday';
+          });
+          selectedDayType = weekendOnlySite ? availableCurrentDayType(values, new Date()) : 'weekday';
         }
         if (selectedDayType === 'weekday' && values.indexOf('weekday') < 0) values.push('weekday');
         DAY_TYPE_OPTIONS = buildDayTypeOptionsFromValues(values);
@@ -19549,7 +20095,14 @@
       }
       function availableCurrentDayType(dayTypes, now) {
         var detected = detectDayType(now);
-        return dayTypes.indexOf(detected) >= 0 ? detected : 'weekday';
+        if (dayTypes.indexOf(detected) >= 0) return detected;
+        // A site whose only timetables are Saturday / holiday ones has nothing to list on a
+        // weekday: open a day type it has instead of an empty weekday list. A route opened
+        // there shows today's dispatch (see applyRouteDispatchToPanel).
+        var weekendOnly = dayTypes.length > 0 && dayTypes.every(function(value) {
+          return value === 'saturday' || value === 'holiday';
+        });
+        return weekendOnly ? dayTypes[0] : 'weekday';
       }
       function detectDayType(date) {
         var now = date || new Date();
@@ -19608,6 +20161,7 @@
         }
         pendingDayType = DAY_TYPE_OPTIONS[idx] ? DAY_TYPE_OPTIONS[idx].value : selectedDayType;
         updateTransferSiteLimitNotice();
+        syncRunDayRow();
       }
       function scrollDayTypeToValue(value) {
         if (!dayTypeList || DAY_TYPE_OPTIONS.length === 0) return;
@@ -19618,6 +20172,7 @@
         pendingDayType = DAY_TYPE_OPTIONS[idx].value;
         dayTypeList.scrollTop = idx * DAY_TYPE_ITEM_HEIGHT;
         updateTransferSiteLimitNotice();
+        syncRunDayRow();
       }
 
       // 사업장 요일 목록과 공휴일 자료 수신 후 초기 선택을 확정한다.
@@ -22199,10 +22754,93 @@
         refreshCurrentLocationOverlayPosition();
       }
 
+      // ── A mouse on a tablet (issue #106) ─────────────────────────────────────────────
+      // On a touch device it takes for a phone or a tablet (Android, iOS, an iPad that says
+      // it is a Mac) the map SDK listens to touch events only: a mouse or a trackpad can
+      // zoom with the wheel but cannot drag the map or click it. There, a press of the
+      // mouse on the map is passed on as the touch the SDK understands. A desktop browser
+      // (also one with a touch screen) is left alone: the SDK listens to both there.
+      function mapNeedsMouseAsTouch() {
+        var nav = window.navigator || {};
+        var ua = String(nav.userAgent || '');
+        var touchDevice = ('ontouchstart' in window) || Number(nav.maxTouchPoints || 0) > 0;
+        if (!touchDevice) return false;
+        if (typeof window.PointerEvent !== 'function') return false;
+        if (/Android|iPhone|iPad|iPod/i.test(ua)) return true;
+        // A Mac has no touch screen: Safari on one that has is an iPad asking for the desktop site.
+        return /Macintosh/i.test(ua) && !/Chrome\/|Chromium|Edg\/|Firefox\//i.test(ua);
+      }
+      function dispatchMapTouchFromMouse(type, target, evt) {
+        var point = { identifier: 1, target: target, clientX: evt.clientX, clientY: evt.clientY,
+          screenX: evt.screenX, screenY: evt.screenY, pageX: evt.pageX, pageY: evt.pageY, radiusX: 1, radiusY: 1, force: 1 };
+        var ended = type === 'touchend' || type === 'touchcancel';
+        var event = null;
+        try {
+          var touch = new Touch(point);
+          var held = ended ? [] : [touch];
+          event = new TouchEvent(type, { bubbles: true, cancelable: true, composed: true,
+            touches: held, targetTouches: held, changedTouches: [touch] });
+        } catch (error) {
+          // WebKit does not let a page make a Touch: an event of the same name that carries
+          // the same lists does for a listener that only reads them, as the map's do.
+          try {
+            event = new Event(type, { bubbles: true, cancelable: true, composed: true });
+            var list = ended ? [] : [point];
+            Object.defineProperty(event, 'touches', { value: list });
+            Object.defineProperty(event, 'targetTouches', { value: list });
+            Object.defineProperty(event, 'changedTouches', { value: [point] });
+          } catch (fallbackError) {
+            return true;
+          }
+        }
+        // false when a listener prevented the default, as with any dispatched event
+        return target.dispatchEvent(event);
+      }
+      function bindMapMouseAsTouch(container) {
+        if (!container || container.getAttribute('data-mouse-as-touch') === '1' || !mapNeedsMouseAsTouch()) return false;
+        container.setAttribute('data-mouse-as-touch', '1');
+        var active = null;            // { id: the pointer, target: where the press began }
+        var swallowClickUntil = 0;
+        function end(evt, type) {
+          if (!active || evt.pointerId !== active.id) return;
+          var target = active.target;
+          active = null;
+          // A tap a touch listener took for itself (it prevented the default) is not also a
+          // click: a real touch would have had no click after it either.
+          if (!dispatchMapTouchFromMouse(type, target.isConnected ? target : container, evt)) swallowClickUntil = Date.now() + 400;
+        }
+        container.addEventListener('pointerdown', function(evt) {
+          if (evt.pointerType !== 'mouse' || evt.button !== 0) return;
+          active = { id: evt.pointerId, target: evt.target };
+          swallowClickUntil = 0;
+          dispatchMapTouchFromMouse('touchstart', evt.target, evt);
+        }, true);
+        // The mouse may leave the map while it is held: the window sees the rest of the gesture.
+        window.addEventListener('pointermove', function(evt) {
+          if (!active || evt.pointerId !== active.id) return;
+          dispatchMapTouchFromMouse('touchmove', active.target.isConnected ? active.target : container, evt);
+        }, true);
+        window.addEventListener('pointerup', function(evt) { end(evt, 'touchend'); }, true);
+        window.addEventListener('pointercancel', function(evt) { end(evt, 'touchcancel'); }, true);
+        window.addEventListener('blur', function() { active = null; });
+        container.addEventListener('click', function(evt) {
+          if (Date.now() < swallowClickUntil) {
+            swallowClickUntil = 0;
+            evt.preventDefault();
+            evt.stopPropagation();
+          }
+        }, true);
+        // Without the SDK's own mouse handling a held mouse would start dragging a map tile as an image.
+        container.addEventListener('dragstart', function(evt) { evt.preventDefault(); });
+        container.addEventListener('selectstart', function(evt) { if (active) evt.preventDefault(); });
+        return true;
+      }
+
       function initMap() {
         var center = new kakao.maps.LatLng(37.5665, 126.978);
         var options = { center: center, level: 5 };
         map = new kakao.maps.Map(mapContainer, options);
+        bindMapMouseAsTouch(mapContainer);
         reportNativeLocationMilestone('map_ready', '');
         var initialNativeLocation = readAndroidNativeLocationSnapshot();
         if (initialNativeLocation) {
@@ -22436,6 +23074,7 @@
           .then(function(data) {
             if (requestId !== dayTypeRequestSerial) return false;
             updateDayTypeCalendar(data.calendar);
+            rememberSiteWeekdayGroups(requestedSiteId, data.weekday_groups);
             var dayTypes = unionDayTypesOfActiveSites(Array.isArray(data.day_types) ? data.day_types : []);
             var preserveDayType = String(opts.preserveDayType || '').trim() || getSharedRoutePreservedDayType(requestedSiteId);
             var autoSelect = initialDayTypeSelectionPending && !preserveDayType && !lastPlace &&
@@ -22468,6 +23107,7 @@
           .then(function(r) { return r.json(); })
           .then(function(data) {
             var list = data.sites || [];
+            routeBadgesById = data.route_badges && typeof data.route_badges === 'object' ? data.route_badges : {};
             applyRouteCollectorUpdatedAt(data);
             siteSelect.innerHTML = '';
             if (list.length === 0) {
@@ -22476,6 +23116,7 @@
               list.forEach(function(site) {
                 siteSelect.appendChild(new Option(site.site_name, String(site.site_id)));
                 if (Array.isArray(site.day_types)) siteDayTypesById[String(site.site_id)] = site.day_types.slice();
+                rememberSiteWeekdayGroups(site.site_id, site.weekday_groups);
               });
             }
             setSelectedSiteValue(resolveInitialSiteId());
@@ -22542,7 +23183,7 @@
       });
       bindMobilePullDownDismissModal({
         modal: timePickerModal,
-        scrollEl: timePickerModal,
+        scrollEl: document.getElementById('timePickerBody') || timePickerModal,
         ignoreSelector: '.time-picker-column',
         closeFn: applyTimePicker
       });
@@ -24420,7 +25061,9 @@
             '<span class="stop-route-name" title="' + escapeAttr(String(route.route_name || '')) + '">' +
               escapeHtml(String(route.route_name || '')) +
               (platform ? '<small class="stop-route-platform">' + escapeHtml(platform) + '</small>' : '') + '</span>' +
-            '<span class="stop-route-time">' + formatMapStopRouteTime(route) + '</span>' +
+            '<span class="stop-route-time">' + formatMapStopRouteTime(route) +
+              (runDaysLabel(route.run_days) ? ' <span class="route-days-badge">' + escapeHtml(runDaysLabel(route.run_days)) + '</span>' : '') +
+            '</span>' +
             (opens ? '<span class="stop-route-go" aria-hidden="true">›</span>' : '');
           if (opens) {
             var rowDayType = dayType;
@@ -24442,7 +25085,9 @@
           var url = API_BASE + '/api/shuttle/stop-info?site_id=' + encodeURIComponent(siteId) +
             '&day_type=' + encodeURIComponent(dayType) + '&stop_id=' + encodeURIComponent(String(row[0])) +
             (mapStopSitePointsEnabled() ? '&site=1' + (Array.isArray(row[5]) ? '&stop_ids=' + row[5].join(',') : '') : '') +
-            (anyDay ? '&any_day=1' : '') + (offset ? '&offset=' + offset : '') + catalogVersionQuery();
+            (anyDay ? '&any_day=1' : '') + (offset ? '&offset=' + offset : '') +
+            (weekdayChoiceAvailable() ? '&run_day=' + encodeURIComponent(resolveRunDay(selectedRunDay)) : '') +
+            catalogVersionQuery();
           return fetchJson(url).then(function(result) {
             if (mine !== seq || infoSeq !== mapStops.infoSeq || !list.isConnected) return;
             if (!result.ok) throw new Error('stop-info');
@@ -25384,7 +26029,7 @@
           String(departureTime || '').trim(),
           String(variantId || '').trim(),
           String(etaReferenceDate || getTodayKstDateText() || '').trim()
-        ].join('|');
+        ].join('|') + (String(dayType || '').trim() === 'weekday' && currentRunDay() ? '|' + currentRunDay() : '');
       }
 
       function setRouteVariantDetailCache(key, value) {
@@ -25481,7 +26126,7 @@
         var detailUrl = API_BASE + '/api/route/' + encodeURIComponent(String(routeId)) + '/variant-detail' +
           '?day_type=' + encodeURIComponent(selectedDayType) +
           '&departure_time=' + encodeURIComponent(timeText) +
-          '&eta_reference_date=' + encodeURIComponent(etaReferenceDate);
+          '&eta_reference_date=' + encodeURIComponent(etaReferenceDate) + runDayQuery();
         if (timingOnly) detailUrl += '&view=timing';
         if (isFinite(normalizedVariantId) && normalizedVariantId > 0) {
           detailUrl += '&variant_id=' + encodeURIComponent(String(normalizedVariantId));
@@ -27561,14 +28206,19 @@
       }
       var routeCrowdingExplanation = '정류장에 도착하기 전 탑승 비율입니다. 타기 전에 버스가 얼마나 붐빌지 참고해 주세요.';
       var routeArrivalExplanation = '예상 도착 시간입니다. 실제 상황은 다를 수 있습니다.';
-      function routeStopsColumnsHtml() {
+      // The titles over the stop list. The arrival title ("도착") is always there; the crowding
+      // title only over a list that has crowding values (etaOnly: the arrival title alone).
+      function routeStopsColumnsHtml(etaOnly) {
         function heading(label, text) {
           return '<span class="route-stop-metric-title"><button type="button" class="route-stop-info" data-metric-explanation="' + escapeAttr(text) + '" aria-label="' + label + ' 계산 안내" aria-expanded="false">' + label + '</button></span>';
         }
+        if (etaOnly) return '<div class="route-stop-columns eta-only">' + heading('도착', routeArrivalExplanation) + '</div>';
         return '<div class="route-stop-columns"><span aria-hidden="true"></span>' + heading('혼잡도', routeCrowdingExplanation) + heading('도착', routeArrivalExplanation) + '</div>';
       }
       function wrapRouteStopsHtml(html, hasCrowding) {
-        return hasCrowding ? '<div class="route-stop-table with-crowding">' + routeStopsColumnsHtml() + html + '</div>' : html;
+        return hasCrowding
+          ? '<div class="route-stop-table with-crowding">' + routeStopsColumnsHtml() + html + '</div>'
+          : '<div class="route-stop-table eta-only">' + routeStopsColumnsHtml(true) + html + '</div>';
       }
       function crowdingHtml(stop, reserveSpace) {
         if (stop && stop.crowding_state === 'unavailable') return '<span class="route-stop-crowding-placeholder" role="status" aria-label="혼잡도 정보를 확인할 수 없습니다">–</span>';
@@ -27685,14 +28335,25 @@
           var leg = entry.leg || {};
           var routeName = String(leg.route_short_name || leg.route_long_name || '셔틀').trim();
           var selectedTime = getShuttleTransferLegDepartureTime(leg);
-          var departureTimesHtml = getShuttleTransferLegDepartureTimes(leg).map(function(timeText) {
+          var legDetail = getShuttleTransferLegDetail(leg);
+          var legDays = legDetail && legDetail.departure_run_days && typeof legDetail.departure_run_days === 'object'
+            ? legDetail.departure_run_days : {};
+          var legDaysOf = function(timeText) {
+            return legDays[timeText] != null ? legDays[timeText] : (timeText === selectedTime ? leg.run_days : null);
+          };
+          var legTimes = getShuttleTransferLegDepartureTimes(leg);
+          var legNotes = runDayFootnotes(legTimes, legDaysOf);
+          var departureTimesHtml = legTimes.map(function(timeText) {
             var isSelected = timeText === selectedTime;
+            var dayRef = legNotes.refs[timeText];
             return '<span class="time-item transfer-time-item' + (isSelected ? ' current origin' : '') + '"' +
-              ' data-time="' + escapeAttr(timeText) + '"' +
+              ' data-time="' + escapeAttr(timeText) + '"' + (dayRef ? ' data-day-ref="' + dayRef + '"' : '') +
               (isSelected ? ' title="환승 경로에 사용된 출발편"' : ' title="전체 출발 시간"') + '>' +
               escapeHtml(timeText) +
             '</span>';
           }).join('');
+          var legLegendHtml = legNotes.notes.length
+            ? '<div class="departure-legend">' + runDayFootnotesHtml(legNotes.notes) + '</div>' : '';
           var sectionHeadHtml = '<div class="transfer-timetable-head">' +
             '<div class="transfer-timetable-route">' + escapeHtml(String(transitIndex + 1) + '번째 셔틀 · ' + routeName) + '</div>' +
           '</div>';
@@ -27702,7 +28363,7 @@
           );
           departureSectionsHtml += '<section class="transfer-timetable-section" data-transfer-route-id="' + escapeAttr(leg.route_id || '') + '">' +
             sectionHeadHtml +
-            '<div class="departure-times">' + (departureTimesHtml || '-') + '</div>' +
+            '<div class="departure-times">' + (departureTimesHtml || '-') + '</div>' + legLegendHtml +
           '</section>';
           stopSectionsHtml += '<section class="transfer-timetable-section" data-transfer-route-id="' + escapeAttr(leg.route_id || '') + '">' +
             sectionHeadHtml +
@@ -33746,7 +34407,7 @@
 
       function createArrivalSearchSession(payload) {
         var opts = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {};
-        return fetch(API_BASE + '/api/shuttle/arrive-search', {
+        return fetch(API_BASE + '/api/shuttle/arrive-search' + runDayQuery('?'), {
           method: 'POST',
           headers: buildSearchSessionRequestHeaders('', true),
           credentials: 'include',
@@ -36971,6 +37632,9 @@
         if (timeBasisArriveBtn) timeBasisArriveBtn.classList.toggle('active', normalized === 'arrive_by');
         if (timeTransferSearchCheckbox) timeTransferSearchCheckbox.checked = !!pendingShuttleTransferSearch;
         if (timeTransitSearchCheckbox) timeTransitSearchCheckbox.checked = !!pendingTransitSearch;
+        // The fold of these two searches (a phone) says when one of them is on.
+        var extraSearchState = document.getElementById('timeExtraSearchState');
+        if (extraSearchState) extraSearchState.hidden = !(pendingShuttleTransferSearch || pendingTransitSearch);
         pendingShuttleTransferMaxTransfers = normalizeShuttleTransferMaxTransfers(
           pendingShuttleTransferMaxTransfers
         );
@@ -37274,7 +37938,7 @@
             normalizeShuttleTransferMaxTransfers(selectedShuttleTransferMaxTransfers)
           )) +
           '&transit_search_enabled=' + (selectedTransitSearch ? '1' : '0') +
-          '&use_endpoint_filter=1';
+          '&use_endpoint_filter=1' + runDayQuery();
         if (placeObj) {
           if (placeObj.place_id || placeObj.id) {
             url += '&place_id=' + encodeURIComponent(String(placeObj.place_id || placeObj.id || ''));
@@ -37738,7 +38402,7 @@
 
       function fetchShuttleTransferOptions(params) {
         params = params || {};
-        return fetch(API_BASE + '/api/shuttle/transfer-search', {
+        return fetch(API_BASE + '/api/shuttle/transfer-search' + runDayQuery('?'), {
           method: 'POST',
           headers: buildSearchSessionRequestHeaders('', true),
           credentials: 'include',
@@ -38529,7 +39193,19 @@
         if (option && option.site_name) {
           htmlParts.push('<span class="route-site-chip">' + escapeHtml(shortSiteName(option.site_name)) + '</span>');
         }
+        // The days of the departure the card shows, when it does not run every weekday:
+        // with the other badges, before the name (right of the site when there is one).
+        var routeDaysText = typeof routeCardDaysLabel === 'function' ? routeCardDaysLabel(option) : '';
+        htmlParts.push('<span class="route-days-badge"' + (routeDaysText ? '' : ' hidden') + '>' + escapeHtml(routeDaysText) + '</span>');
         htmlParts.push('<span class="route-name-text">' + routeName + '</span>');
+        // Guarded so the function still works where the badge tables are not defined.
+        var routeBadgeTable = (typeof routeBadgesById === 'object' && routeBadgesById) || {};
+        var routeBadgeLabels = (typeof ROUTE_BADGE_LABELS === 'object' && ROUTE_BADGE_LABELS) || {};
+        var routeBadgeLabel = option && !isShuttleTransferOption(option)
+          ? routeBadgeLabels[String(routeBadgeTable[String(option.route_id)] || '')] : '';
+        if (routeBadgeLabel) {
+          htmlParts.push('<span class="route-kind-badge">' + escapeHtml(routeBadgeLabel) + '</span>');
+        }
         if (option && option.__arrivalByEstimated) {
           htmlParts.push('<span class="route-estimated-badge" title="OTP 실측 없이 시각표 + 도보 추정으로 계산된 후보">추정</span>');
         }
@@ -38664,11 +39340,21 @@
             if (vehicleNumber) parts.push(vehicleNumber);
             var tone = String(item && item.status_tone || '').trim();
             var statusClass = tone === 'danger' ? ' is-danger' : (tone === 'muted' ? ' is-muted' : '');
+            // Issue #110: the class of the bus with its seats, where the server knows them
+            // (server switch vehicle_seat_badge). It explains itself on hover or on a tap.
+            var seatCount = Number(item && item.seat_count);
+            var classLabel = String(item && item.bus_class_label || '').trim();
+            var classHtml = classLabel && isFinite(seatCount) && seatCount > 0 && Math.floor(seatCount) === seatCount
+              ? '<span class="route-vehicle-class" role="button" tabindex="0" aria-label="' +
+                  escapeHtml(classLabel + ' 버스, ' + seatCount + '석. 구분 기준 안내') + '">' +
+                  escapeHtml(classLabel + '(' + seatCount + '석)') + '</span>'
+              : '';
             return '<div class="route-vehicle-row">' +
               escapeHtml(parts.join(' · ') || '차량 정보') +
               (displayStatus
                 ? '<span class="route-vehicle-status' + statusClass + '">' + escapeHtml(displayStatus) + '</span>'
                 : '') +
+              classHtml +
             '</div>';
           }).join('');
         }
@@ -38695,6 +39381,8 @@
       function applyVehicleAssignmentToOption(option, requestKey, info) {
         if (!option || String(option.__vehicleAssignmentRequestKey || '') !== String(requestKey || '')) return;
         option.__vehicleAssignment = info;
+        // While an extra departure of today's dispatch is selected the box shows that one's vehicles.
+        if (option.__dispatchExtra) return;
         var card = getLiveRouteCardForOption(option);
         if (!card) return;
         var node = card.querySelector('.route-operator-info');
@@ -38733,6 +39421,7 @@
       }
 
       function applyVehicleAssignmentTarget(target, info) {
+        if (target && typeof target.apply === 'function') { target.apply(info); return; }
         if (!target || !target.target) return;
         if (String(target.target.__vehicleAssignmentRequestKey || '') !== String(target.key || '')) return;
         target.target.__vehicleAssignment = info;
@@ -39199,9 +39888,13 @@
           var selectedDetailHtml = buildRouteSelectedDetailHtml(initialTimeline);
           var allTimes = opt.all_departure_times || [];
           var currentTimeText = getOptionDisplayDepartureTime(opt);
+          var optionDays = opt.departure_run_days && typeof opt.departure_run_days === 'object' ? opt.departure_run_days : {};
+          var optionNotes = runDayFootnotes(allTimes, function(t) { return optionDays[String(t)]; });
           var timesHtml = allTimes.map(function(t) {
             var isCurrent = (t === currentTimeText);
-            return '<span class="time-item' + (isCurrent ? ' current' : '') + '">' + escapeHtml(t) + '</span>';
+            var dayRef = optionNotes.refs[String(t)];
+            return '<span class="time-item' + (isCurrent ? ' current' : '') + '"' + (dayRef ? ' data-day-ref="' + dayRef + '"' : '') +
+              runDaysAttr(runDaysOfOptionTime(opt, t)) + '>' + escapeHtml(t) + '</span>';
           }).join('');
           // 탑승/하차 정류장 이름 결정
           var boardStopName = isDepart ? (opt.nearest_stop_name || '') : (opt.start_stop_name || '');
@@ -45215,6 +45908,454 @@
         return wrapRouteStopsHtml(html, hasCrowding);
       }
 
+      // Days of the departure a card shows: a transfer says on which days the whole journey
+      // can be ridden, a route says the days of its selected departure.
+      function routeCardDaysLabel(option) {
+        if (!option) return '';
+        if (isShuttleTransferOption(option)) return runDaysLabel(option.run_days);
+        return runDaysOfOptionTime(option, getOptionDisplayDepartureTime(option));
+      }
+      function applyRunDaysToCard(card, option) {
+        if (!card || !option) return;
+        var badge = card.querySelector('.route-days-badge');
+        if (badge) {
+          var text = routeCardDaysLabel(option);
+          badge.textContent = text;
+          badge.hidden = !text;
+        }
+        if (isShuttleTransferOption(option)) return;
+        // The days of the departures may arrive after the card was drawn (a route detail
+        // names them): each departure gets its footnote number, the legend says what it means.
+        var timesEl = card.querySelector('.route-detail-panel .departure-times');
+        if (!timesEl) return;
+        var items = Array.prototype.slice.call(timesEl.querySelectorAll('.time-item'));
+        var table = option.departure_run_days && typeof option.departure_run_days === 'object' ? option.departure_run_days : {};
+        var timeOf = function(node) { return String(node.getAttribute('data-time') || node.textContent || '').trim(); };
+        var footnotes = runDayFootnotes(items.map(timeOf), function(timeText) { return table[timeText]; });
+        items.forEach(function(node) {
+          var ref = footnotes.refs[timeOf(node)];
+          if (ref) {
+            node.setAttribute('data-day-ref', String(ref));
+            node.setAttribute('title', runDaysOfOptionTime(option, timeOf(node)) + ' 운행');
+          } else if (node.hasAttribute('data-day-ref')) {
+            node.removeAttribute('data-day-ref');
+            node.removeAttribute('title');
+          }
+        });
+        var legend = routeDepartureLegend(timesEl, footnotes.notes.length > 0);
+        if (!legend) return;
+        legend.querySelectorAll('.legend-day').forEach(function(node) { node.parentNode.removeChild(node); });
+        if (footnotes.notes.length) legend.insertAdjacentHTML('afterbegin', runDayFootnotesHtml(footnotes.notes));
+        if (!legend.children.length && legend.parentNode) legend.parentNode.removeChild(legend);
+      }
+      // ── Today's dispatch on the timetable panel (server switch dispatch_marks) ──────────
+      // A route detail response may carry `dispatch`: the timetable departures the source
+      // lists for today, and departures that are only in today's dispatch. A timetable
+      // departure the dispatch lists gets a background ("confirmed"; one without it may still
+      // run); one that is only in the dispatch is listed in its place in time order and can
+      // be opened like a departure: the stop list then shows its assumed times and the box
+      // under it its vehicles. Nothing here changes the departure the card is about, the
+      // search result or what can be saved or shared.
+      function routeDispatchAxisMinutes(timeText) {
+        var match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(timeText || '').trim());
+        if (!match) return null;
+        var value = Number(match[1]) * 60 + Number(match[2]);
+        return value < 240 ? value + 1440 : value;  // 00:00-03:59 belong to the end of the service day
+      }
+      function normalizeRouteDispatch(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        var status = String(raw.status || '');
+        if (status !== 'ok' && status !== 'marks_off') return null;
+        var clock = function(value) { return routeDispatchAxisMinutes(value) != null; };
+        var extra = (Array.isArray(raw.extra) ? raw.extra : []).filter(function(item) {
+          return item && clock(item.departure_time);
+        }).map(function(item) {
+          return {
+            departure_time: String(item.departure_time),
+            prev: clock(item.prev) ? String(item.prev) : '',
+            next: clock(item.next) ? String(item.next) : '',
+            gap_min: isFinite(Number(item.gap_min)) && item.gap_min != null ? Number(item.gap_min) : null,
+            far: !!item.far
+          };
+        });
+        var departures = status === 'ok' ? (Array.isArray(raw.departures) ? raw.departures : []).filter(clock).map(String) : [];
+        if (!departures.length && !extra.length && status !== 'ok') return null;
+        return {
+          status: status,
+          service_date: String(raw.service_date || ''),
+          checked_at: String(raw.checked_at || ''),
+          departures: departures,
+          extra: extra,
+          note: String(raw.note || '')
+        };
+      }
+      function rememberRouteDispatch(option, detail) {
+        if (!option || !detail || typeof detail !== 'object') return;
+        // Only a server response decides: a saved or shared copy of a detail says nothing.
+        if (detail.route_id == null || !Array.isArray(detail.timetable)) return;
+        var dispatch = normalizeRouteDispatch(detail.dispatch);
+        option.__dispatch = dispatch;
+        option.__dispatchKey = dispatch
+          ? String(option.route_id || '') + '|' + String(detail.day_type || selectedDayType) + '|' + getTodayKstDateText()
+          : '';
+        if (!dispatch) option.__dispatchExtra = null;
+      }
+      function currentRouteDispatch(option) {
+        if (!option || !option.__dispatch || isShuttleTransferOption(option)) return null;
+        if (sharedRouteState.active || (favoriteRouteState.active && option.__favoriteSnapshotOnly)) return null;
+        var key = String(option.route_id || '') + '|' + String(option.day_type || selectedDayType) + '|' + getTodayKstDateText();
+        return option.__dispatchKey === key ? option.__dispatch : null;
+      }
+      function routeDispatchCheckedText(dispatch) {
+        var match = /T(\d{2}:\d{2})/.exec(String(dispatch && dispatch.checked_at || ''));
+        return match ? match[1] : '';
+      }
+      function buildRouteDispatchNoteHtml(dispatch) {
+        return dispatch.note === 'today_type_missing'
+          ? '오늘은 이 노선에 해당 요일 시간표가 없어, 지금 보고 있는 시간표에 오늘 배차를 표시합니다.' : '';
+      }
+      // The line under the departure list that says what its marks mean. One per list; made
+      // when something has an entry for it.
+      function routeDepartureLegend(timesEl, create) {
+        if (!timesEl || !timesEl.parentNode) return null;
+        var legend = null;
+        Array.prototype.slice.call(timesEl.parentNode.children).some(function(node) {
+          if (node.classList && node.classList.contains('departure-legend')) { legend = node; return true; }
+          return false;
+        });
+        if (!legend && create) {
+          legend = document.createElement('div');
+          legend.className = 'departure-legend';
+          timesEl.insertAdjacentElement('afterend', legend);
+        }
+        return legend;
+      }
+      var ROUTE_DISPATCH_HELP = {
+        confirmed: '오늘 배차가 확정된 편입니다. 표시가 없는 편도 운행할 수 있으며, 저녁 편은 보통 당일 낮에 확정됩니다.',
+        extra: '오늘만 추가로 배차된 편입니다. 도착 시간은 추정치이며, 도착 제보·실시간 위치·즐겨찾기는 지원하지 않습니다.'
+      };
+      // The (i) of a legend entry behaves like the one next to the bus position
+      // (addReason in vehicle-positions.js): with a mouse the explanation shows while the
+      // pointer or the focus is on it; by touch a tap opens it and a second tap, a tap
+      // elsewhere or Escape closes it. One tooltip for the page, placed under the button
+      // (above it when there is no room) and kept inside the window.
+      // The open explanation: { tip: the tooltip element, trigger: the (i) it belongs to }.
+      // Kept on the function so the functions below need nothing declared beside them.
+      function routeLegendHelpState() {
+        if (!routeLegendHelpState.value) routeLegendHelpState.value = { tip: null, trigger: null };
+        return routeLegendHelpState.value;
+      }
+      function routeLegendFinePointer() {
+        return !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches);
+      }
+      function hideRouteLegendHelp() {
+        var state = routeLegendHelpState();
+        if (state.trigger) state.trigger.setAttribute('aria-expanded', 'false');
+        state.trigger = null;
+        if (state.tip) state.tip.hidden = true;
+      }
+      function positionRouteLegendHelp() {
+        var state = routeLegendHelpState();
+        if (!state.trigger || !state.trigger.isConnected) { hideRouteLegendHelp(); return; }
+        var box = state.trigger.getBoundingClientRect(), margin = 10;
+        state.tip.style.maxWidth = Math.min(320, window.innerWidth - margin * 2) + 'px';
+        var size = state.tip.getBoundingClientRect();
+        state.tip.style.left = Math.max(margin, Math.min(box.right - size.width, window.innerWidth - size.width - margin)) + 'px';
+        state.tip.style.top = Math.max(margin, Math.min(
+          box.bottom + 8 + size.height > window.innerHeight - margin ? box.top - size.height - 8 : box.bottom + 8,
+          window.innerHeight - size.height - margin)) + 'px';
+      }
+      function showRouteLegendHelp(trigger, text) {
+        hideRouteLegendHelp();
+        var state = routeLegendHelpState();
+        if (!state.tip) {
+          state.tip = document.createElement('div');
+          state.tip.className = 'legend-help-tooltip';
+          state.tip.id = 'route-legend-help-tooltip';
+          state.tip.setAttribute('role', 'tooltip');
+          document.body.appendChild(state.tip);
+        }
+        state.trigger = trigger;
+        trigger.setAttribute('aria-describedby', state.tip.id);
+        trigger.setAttribute('aria-expanded', 'true');
+        state.tip.textContent = text;
+        state.tip.hidden = false;
+        positionRouteLegendHelp();
+      }
+      function bindRouteLegendHelp(button, text) {
+        button.addEventListener('mouseenter', function() { if (routeLegendFinePointer()) showRouteLegendHelp(button, text); });
+        button.addEventListener('mouseleave', function() { if (routeLegendFinePointer() && routeLegendHelpState().trigger === button) hideRouteLegendHelp(); });
+        button.addEventListener('focus', function() { if (routeLegendFinePointer()) showRouteLegendHelp(button, text); });
+        button.addEventListener('blur', function() { if (routeLegendHelpState().trigger === button) hideRouteLegendHelp(); });
+        button.addEventListener('click', function(evt) {
+          evt.preventDefault();
+          evt.stopPropagation();
+          var state = routeLegendHelpState();
+          if (state.trigger === button && !state.tip.hidden && !routeLegendFinePointer()) hideRouteLegendHelp();
+          else showRouteLegendHelp(button, text);
+        });
+        button.addEventListener('keydown', function(evt) {
+          if (evt.key === 'Escape') { evt.preventDefault(); hideRouteLegendHelp(); }
+        });
+      }
+      document.addEventListener('click', function(evt) {
+        if (!evt.target || !evt.target.closest || !evt.target.closest('.legend-help')) hideRouteLegendHelp();
+      });
+      document.addEventListener('keydown', function(evt) { if (evt.key === 'Escape') hideRouteLegendHelp(); });
+      // The bus class of a vehicle (issue #110, .route-vehicle-class in the vehicle box) explains
+      // itself with the same tooltip: on hover or focus with a mouse, on a tap by touch. The box is
+      // redrawn as html, so the badge is found by delegation instead of bound when it is made.
+      var ROUTE_VEHICLE_CLASS_HELP = '좌석 수 기준입니다. 소형 25석 이하, 우등 26–31석, 일반 32석 이상.';
+      function routeVehicleClassBadge(target) {
+        return target && target.closest ? target.closest('.route-vehicle-class') : null;
+      }
+      document.addEventListener('mouseover', function(evt) {
+        var badge = routeVehicleClassBadge(evt.target);
+        if (badge && routeLegendFinePointer()) showRouteLegendHelp(badge, ROUTE_VEHICLE_CLASS_HELP);
+      });
+      document.addEventListener('mouseout', function(evt) {
+        var badge = routeVehicleClassBadge(evt.target);
+        if (badge && routeLegendFinePointer() && routeLegendHelpState().trigger === badge &&
+            !badge.contains(evt.relatedTarget)) hideRouteLegendHelp();
+      });
+      document.addEventListener('click', function(evt) {
+        var badge = routeVehicleClassBadge(evt.target);
+        if (!badge) return;
+        evt.preventDefault();
+        evt.stopPropagation();
+        var state = routeLegendHelpState();
+        if (state.trigger === badge && state.tip && !state.tip.hidden && !routeLegendFinePointer()) hideRouteLegendHelp();
+        else showRouteLegendHelp(badge, ROUTE_VEHICLE_CLASS_HELP);
+      }, true);
+      document.addEventListener('keydown', function(evt) {
+        var badge = routeVehicleClassBadge(evt.target);
+        if (!badge || (evt.key !== 'Enter' && evt.key !== ' ')) return;
+        evt.preventDefault();
+        showRouteLegendHelp(badge, ROUTE_VEHICLE_CLASS_HELP);
+      });
+      document.addEventListener('focusout', function(evt) {
+        var badge = routeVehicleClassBadge(evt.target);
+        if (badge && routeLegendHelpState().trigger === badge) hideRouteLegendHelp();
+      });
+      window.addEventListener('resize', positionRouteLegendHelp);
+      document.addEventListener('scroll', function() { if (routeLegendHelpState().trigger) positionRouteLegendHelp(); }, true);
+      function addRouteDispatchLegendEntry(legend, key, markHtml, label) {
+        var entry = document.createElement('span');
+        entry.className = 'legend-entry legend-dispatch';
+        entry.innerHTML = markHtml + escapeHtml(label);
+        var help = document.createElement('button');
+        help.type = 'button';
+        help.className = 'legend-help';
+        help.setAttribute('data-help', key);
+        help.setAttribute('aria-expanded', 'false');
+        help.setAttribute('aria-label', label + ' 안내');
+        var icon = document.createElement('img');
+        icon.src = '/images/lucide-info.svg';
+        icon.alt = '';
+        help.appendChild(icon);
+        bindRouteLegendHelp(help, ROUTE_DISPATCH_HELP[key] || '');
+        entry.appendChild(help);
+        legend.appendChild(entry);
+      }
+      function clearRouteDispatchFromPanel(panel) {
+        if (!panel) return;
+        if (routeLegendHelpState().trigger && panel.contains(routeLegendHelpState().trigger)) hideRouteLegendHelp();
+        panel.querySelectorAll('.time-item-extra, .legend-dispatch, .route-dispatch-note').forEach(function(node) {
+          if (node.parentNode) node.parentNode.removeChild(node);
+        });
+        panel.querySelectorAll('.departure-legend').forEach(function(node) {
+          if (!node.children.length && node.parentNode) node.parentNode.removeChild(node);
+        });
+        panel.querySelectorAll('.departure-times .time-item.is-dispatched').forEach(function(node) {
+          node.classList.remove('is-dispatched');
+          node.removeAttribute('aria-label');
+        });
+      }
+      function applyRouteDispatchToPanel(card, option) {
+        var panel = card && card.querySelector('.route-detail-panel');
+        if (!panel) return;
+        clearRouteDispatchFromPanel(panel);
+        var dispatch = currentRouteDispatch(option);
+        var timesEl = panel.querySelector('.departure-times');
+        if (!dispatch || !timesEl) {
+          // Nothing to select any more: the stop list goes back to the card's own departure.
+          clearRouteDispatchExtraSelection(card, option);
+          panel.classList.remove('has-extra-selected');
+          return;
+        }
+        var dispatched = {};
+        dispatch.departures.forEach(function(value) { dispatched[value] = true; });
+        var items = Array.prototype.slice.call(timesEl.querySelectorAll('.time-item'));
+        var marked = 0;
+        items.forEach(function(node) {
+          var timeText = String(node.getAttribute('data-time') || node.textContent || '').trim();
+          if (!dispatched[timeText]) return;
+          node.classList.add('is-dispatched');
+          node.setAttribute('aria-label', timeText + ' 배차 확정');
+          marked += 1;
+        });
+        // A departure that is only in today's dispatch takes its place in time order.
+        dispatch.extra.forEach(function(extra) {
+          var at = routeDispatchAxisMinutes(extra.departure_time);
+          var node = document.createElement('span');
+          node.className = 'time-item-extra';
+          node.setAttribute('role', 'button');
+          node.setAttribute('tabindex', '0');
+          node.setAttribute('data-dispatch-extra', extra.departure_time);
+          node.setAttribute('aria-label', extra.departure_time + ' 오늘만 추가 배차');
+          node.textContent = extra.departure_time;
+          var open = function(evt) {
+            evt.preventDefault();
+            evt.stopPropagation();
+            selectRouteDispatchExtra(card, option, extra);
+          };
+          node.addEventListener('click', open);
+          node.addEventListener('keydown', function(evt) { if (evt.key === 'Enter' || evt.key === ' ') open(evt); });
+          var before = null;
+          Array.prototype.slice.call(timesEl.querySelectorAll('.time-item, .time-item-extra')).some(function(other) {
+            var otherTime = other.getAttribute('data-dispatch-extra') || other.getAttribute('data-time') || other.textContent;
+            var otherAt = routeDispatchAxisMinutes(otherTime);
+            if (otherAt != null && otherAt > at) { before = other; return true; }
+            return false;
+          });
+          if (before) timesEl.insertBefore(node, before); else timesEl.appendChild(node);
+        });
+        // The legend names only the marks this list shows.
+        if (marked || dispatch.extra.length) {
+          var legend = routeDepartureLegend(timesEl, true);
+          if (marked) addRouteDispatchLegendEntry(legend, 'confirmed', '<i class="legend-chip" aria-hidden="true"></i>', '배차 확정');
+          if (dispatch.extra.length) addRouteDispatchLegendEntry(legend, 'extra', '<i class="legend-plus" aria-hidden="true">+</i>', '오늘만 추가 배차');
+        }
+        var noteHtml = buildRouteDispatchNoteHtml(dispatch);
+        if (noteHtml) {
+          var note = document.createElement('div');
+          note.className = 'route-dispatch-note';
+          note.innerHTML = noteHtml;
+          (routeDepartureLegend(timesEl, false) || timesEl).insertAdjacentElement('afterend', note);
+        }
+        // A click on a departure of the timetable ends the selection of an extra one, also
+        // when it is the departure the card already shows (which selects nothing anew).
+        timesEl.__dispatchCard = card;
+        timesEl.__dispatchOption = option;
+        if (timesEl.getAttribute('data-dispatch-extra-bound') !== '1') {
+          timesEl.setAttribute('data-dispatch-extra-bound', '1');
+          timesEl.addEventListener('click', function(evt) {
+            var item = evt.target && evt.target.closest ? evt.target.closest('.time-item') : null;
+            var held = timesEl.__dispatchOption;
+            if (item && held && held.__dispatchExtra) clearRouteDispatchExtraSelection(timesEl.__dispatchCard, held);
+          }, true);
+        }
+        var selected = option.__dispatchExtra;
+        if (selected && selected.time) {
+          var stillListed = dispatch.extra.some(function(extra) { return extra.departure_time === selected.time; });
+          // The card moved on to another departure by other means (a bus picked on the map).
+          if (!stillListed || selected.baseTime !== routeDispatchShownTime(option)) clearRouteDispatchExtraSelection(card, option);
+        }
+        renderRouteDispatchExtraSelection(card, option, option.__dispatchExtra || null);
+      }
+      function routeDispatchShownTime(option) {
+        return typeof getOptionDisplayDepartureTime === 'function' ? String(getOptionDisplayDepartureTime(option) || '') : '';
+      }
+      // The card for the selected extra departure: its assumed stop times in the stop list's
+      // own form, with times that open nothing (there are no reports of such a departure), and
+      // its vehicles in the box under the list.
+      function renderRouteDispatchExtraSelection(card, option, state) {
+        var panel = card && card.querySelector('.route-detail-panel');
+        var timesEl = panel && panel.querySelector('.departure-times');
+        if (!panel || !timesEl) return;
+        panel.classList.toggle('has-extra-selected', !!(state && state.time));
+        timesEl.querySelectorAll('.time-item-extra').forEach(function(node) {
+          var on = !!state && node.getAttribute('data-dispatch-extra') === state.time;
+          node.classList.toggle('active', on);
+          node.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        if (!state || !state.time) return;
+        var operatorInfo = panel.querySelector('.route-operator-info');
+        if (operatorInfo) {
+          var vehicleHtml = buildVehicleAssignmentInfoHtml(state.vehicle || { state: 'loading', assignments: [], service_date: '' }, '');
+          operatorInfo.innerHTML = vehicleHtml;
+          operatorInfo.style.display = vehicleHtml ? '' : 'none';
+        }
+        var list = panel.querySelector('.route-stops-list');
+        if (!list) return;
+        if (state.error) {
+          list.innerHTML = '<div class="route-stops-assumed-note">' + escapeHtml(state.error) + '</div>';
+        } else if (!state.detail) {
+          list.innerHTML = '<div class="route-stops-assumed-note">불러오는 중입니다.</div>';
+        } else {
+          // An assumed departure has no crowding value: its list has the arrival title alone,
+          // like any list without crowding values. No departure time is passed on: its times are not links.
+          var stops = (state.detail.route_stops || []).map(function(stop) {
+            return Object.assign({}, stop, { crowding: null, crowding_state: '' });
+          });
+          list.innerHTML = buildRouteStopsHtml(option, stops, '', !!state.isDepart);
+        }
+      }
+      function clearRouteDispatchExtraSelection(card, option) {
+        if (!option || !option.__dispatchExtra) return;
+        var state = option.__dispatchExtra;
+        option.__dispatchExtra = null;
+        renderRouteDispatchExtraSelection(card, option, null);
+        // Back to the stop list of the departure the card shows.
+        var panel = card && card.querySelector('.route-detail-panel');
+        var list = panel && panel.querySelector('.route-stops-list');
+        var shown = routeDispatchShownTime(option);
+        var detail = shown && typeof getOptionExistingVariantDetail === 'function' ? getOptionExistingVariantDetail(option, shown) : null;
+        if (list && detail && Array.isArray(detail.route_stops) && detail.route_stops.length) {
+          list.innerHTML = buildRouteStopsHtml(option, detail.route_stops, shown, !!state.isDepart);
+          if (typeof bindRouteStopEtaClicks === 'function') bindRouteStopEtaClicks(card, option);
+        }
+        // ... and to that departure's vehicles.
+        var operatorInfo = panel && panel.querySelector('.route-operator-info');
+        if (operatorInfo) {
+          var vehicleHtml = buildVehicleAssignmentInfoHtml(option.__vehicleAssignment || null, option.operator || '');
+          operatorInfo.innerHTML = vehicleHtml;
+          operatorInfo.style.display = vehicleHtml ? '' : 'none';
+        }
+      }
+      function selectRouteDispatchExtra(card, option, extra) {
+        if (!option || !extra) return;
+        if (option.__dispatchExtra && option.__dispatchExtra.time === extra.departure_time) return;
+        var dayType = String(option.day_type || selectedDayType);
+        var dateText = getTodayKstDateText();
+        var state = { time: extra.departure_time, detail: null, error: '', vehicle: null, baseTime: routeDispatchShownTime(option),
+          isDepart: typeof currentIsDepart !== 'undefined' && !!currentIsDepart };
+        option.__dispatchExtra = state;
+        // Its vehicles: asked for like any departure's (the server answers for a departure of today's dispatch).
+        var vehicleKey = vehicleAssignmentRequestKey(option.route_id, dayType, extra.departure_time);
+        if (vehicleKey && typeof requestVehicleAssignmentTargets === 'function') {
+          requestVehicleAssignmentTargets([{ key: vehicleKey, route_id: Number(option.route_id), day_type: dayType,
+            departure_time: extra.departure_time, apply: function(info) {
+              state.vehicle = info;
+              if (option.__dispatchExtra === state) renderRouteDispatchExtraSelection(getLiveRouteCardForOption(option) || card, option, state);
+            } }]);
+        }
+        option.__dispatchExtraCache = option.__dispatchExtraCache || {};
+        var cacheKey = dayType + '|' + dateText + '|' + extra.departure_time;
+        if (option.__dispatchExtraCache[cacheKey]) {
+          state.detail = option.__dispatchExtraCache[cacheKey];
+          renderRouteDispatchExtraSelection(card, option, state);
+          return;
+        }
+        renderRouteDispatchExtraSelection(card, option, state);
+        var url = API_BASE + '/api/route/' + encodeURIComponent(String(option.route_id)) + '/variant-detail' +
+          '?day_type=' + encodeURIComponent(dayType) +
+          '&departure_time=' + encodeURIComponent(extra.departure_time) +
+          '&eta_reference_date=' + encodeURIComponent(dateText) + '&assumed=1';
+        fetchJson(url).then(function(result) {
+          if (!result.ok || !result.data || !result.data.assumed || !Array.isArray(result.data.route_stops)) {
+            throw new Error('assumed_unavailable');
+          }
+          option.__dispatchExtraCache[cacheKey] = result.data;
+          state.detail = result.data;
+        }).catch(function() {
+          state.error = '추가 배차 편의 시각을 불러오지 못했습니다.';
+        }).then(function() {
+          if (option.__dispatchExtra !== state) return;
+          var liveCard = getLiveRouteCardForOption(option) || card;
+          renderRouteDispatchExtraSelection(liveCard, option, state);
+        });
+      }
       function enhanceRouteDetailPanel(card, option, placeName, isDepart) {
         if (!card) return;
         var panel = card.querySelector('.route-detail-panel');
@@ -45284,6 +46425,8 @@
           if (node && node.parentNode) node.parentNode.removeChild(node);
         });
         syncRouteUpdatedInfo(panel, updatedAtText);
+        applyRunDaysToCard(card, option);
+        applyRouteDispatchToPanel(card, option);
       }
 
       function bindRouteStopEtaClicks(card, option) {
@@ -45327,6 +46470,8 @@
             node.classList.toggle('current', timeText === selectedTime);
             node.classList.toggle('origin', timeText === String(option.__originBoardTime || option.board_time || getDepartureTimeStr()));
           });
+          applyRunDaysToCard(card, option);
+          applyRouteDispatchToPanel(card, option);
         }
         var routeStopsList = panel.querySelector('.route-stops-list');
         if (routeStopsList) {
@@ -45362,6 +46507,8 @@
           operatorInfo.style.display = operatorHtml ? '' : 'none';
         }
         syncRouteUpdatedInfo(panel, getRouteCardUpdatedAt(option));
+        // An extra departure of today's dispatch stays selected through a refresh of the card.
+        if (option.__dispatchExtra) renderRouteDispatchExtraSelection(card, option, option.__dispatchExtra);
       }
 
       function applyRouteVariantDetailToCard(card, option, placeName, isDepart, detail, selectionOpts) {
@@ -45688,6 +46835,13 @@
 
       function applyRouteVariantDetailToOption(option, detail, fallbackDepartureTime) {
         if (!option || !detail || typeof detail !== 'object') return null;
+        if (detail.departure_run_days && typeof detail.departure_run_days === 'object' && !isShuttleTransferOption(option)) {
+          // A detail lists the days of the departures it shows; kept with the card's own.
+          var knownDays = option.departure_run_days && typeof option.departure_run_days === 'object' ? option.departure_run_days : {};
+          Object.keys(detail.departure_run_days).forEach(function(key) { knownDays[key] = detail.departure_run_days[key]; });
+          option.departure_run_days = knownDays;
+        }
+        rememberRouteDispatch(option, detail);
         applyRouteCollectorUpdatedAt(detail, option);
         if (typeof detail.crowding_projection_enabled === 'boolean') option.__crowdingProjectionEnabled = detail.crowding_projection_enabled;
         if (option.__crowdingProjectionEnabled) option.__crowdingLoadedAt = Date.now();
