@@ -37728,6 +37728,10 @@
         return isArrivalByRouteTimeBasis(value) ? '도착 기준' : '출발 기준';
       }
 
+      function transferAutoDepthOn() {
+        return !!(window.__SG_FLAGS && window.__SG_FLAGS.transfer_auto_depth);
+      }
+
       function normalizeShuttleTransferMaxTransfers(value) {
         var parsed = Number(value);
         if (!isFinite(parsed)) parsed = SHUTTLE_TRANSFER_DEFAULT_MAX_TRANSFERS;
@@ -37761,7 +37765,9 @@
         pendingShuttleTransferMaxTransfers = normalizeShuttleTransferMaxTransfers(
           pendingShuttleTransferMaxTransfers
         );
-        if (timeTransferStepperRow) timeTransferStepperRow.hidden = !pendingShuttleTransferSearch;
+        // Switch transfer_auto_depth: the server chooses how many transfers to try (one first,
+        // more when more is asked for), so the page offers no number to choose.
+        if (timeTransferStepperRow) timeTransferStepperRow.hidden = !pendingShuttleTransferSearch || transferAutoDepthOn();
         if (timeTransferCountValue) timeTransferCountValue.textContent = pendingShuttleTransferMaxTransfers + '회';
         if (timeTransferMinusBtn) {
           timeTransferMinusBtn.disabled = pendingShuttleTransferMaxTransfers <= SHUTTLE_TRANSFER_MIN_TRANSFERS;
@@ -39103,6 +39109,29 @@
         }, 60);
       }
 
+      // Recommended order while the server chooses the number of transfers (transfer_auto_depth):
+      // transfer journeys have no score of their own, so the comparator above would order them
+      // by the walk to the first stop, and a three-hour journey from a near stop would climb
+      // over the fast ones as more load. The server sends them best first, so they stay in the
+      // order they arrived, after the single routes (where the comparator already puts them).
+      function sortRecommendedKeepingTransferOrder(options, compareRecommended) {
+        var arrival = {};
+        currentShuttleTransferOptions.forEach(function(option, index) {
+          var key = String(option && (option.canonical_journey_id || option.journey_signature || option.route_uuid) || '').trim();
+          if (key && arrival[key] == null) arrival[key] = index;
+        });
+        var singles = [];
+        var transfers = [];
+        options.forEach(function(option, index) {
+          if (!isShuttleTransferOption(option)) { singles.push(option); return; }
+          var key = String(option && (option.canonical_journey_id || option.journey_signature || option.route_uuid) || '').trim();
+          transfers.push({ option: option, order: key && arrival[key] != null ? arrival[key] : currentShuttleTransferOptions.length + index });
+        });
+        singles.sort(compareRecommended);
+        transfers.sort(function(a, b) { return a.order - b.order; });
+        return singles.concat(transfers.map(function(item) { return item.option; }));
+      }
+
       function sortOptions(options, mode, timeBasisOverride) {
         var sorted = options.slice();
         var effectiveTimeBasis = normalizeRouteTimeBasis(timeBasisOverride || currentRouteTimeBasisUsed);
@@ -39132,7 +39161,7 @@
           // The server scored each route by its arrival; keep that order as more cards load.
           // With a walk limit (recommended_walk_limit_min) the server marks the routes whose
           // stop is farther than the limit; they follow the others.
-          sorted.sort(function(a, b) {
+          var compareRecommended = function(a, b) {
             var scoreA = a && a.recommend ? Number(a.recommend.score_min) : NaN;
             var scoreB = b && b.recommend ? Number(b.recommend.score_min) : NaN;
             if (isFinite(scoreA) !== isFinite(scoreB)) return isFinite(scoreA) ? -1 : 1;
@@ -39150,7 +39179,9 @@
             var tb = getOptionDisplayDepartureTime(b);
             if (ta !== tb) return ta.localeCompare(tb);
             return String(a && a.route_name || '').localeCompare(String(b && b.route_name || ''));
-          });
+          };
+          if (transferAutoDepthOn()) return sortRecommendedKeepingTransferOrder(sorted, compareRecommended);
+          sorted.sort(compareRecommended);
         } else if (departureSortMode === 'duration') {
           sorted.sort(function(a, b) {
             var durationA = getRouteOptionTotalDurationMinutes(a);
