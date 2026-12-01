@@ -12319,7 +12319,9 @@
         token: '',
         snapshot: null,
         createdAt: '',
-        expiresAt: ''
+        expiresAt: '',
+        // A shared departure that was only in one day's dispatch: { time, serviceDate, state }.
+        extraDeparture: null
       };
       var sharedRouteContextLock = {
         active: false,
@@ -19889,6 +19891,24 @@
             (typeof sharedRouteState !== 'undefined' && sharedRouteState.active)) return 'all';
         return resolveRunDay(selectedRunDay);
       }
+      function shareFlag(name) {
+        return !!(window.__SG_FLAGS && window.__SG_FLAGS[name]);
+      }
+      // The weekday choice an open shared link was made with (server switch share_run_day);
+      // '' for a link without one. The link's own requests still ask for the whole weekday
+      // timetable (currentRunDay); this is what the condition text says and what "search
+      // again" repeats.
+      function sharedRunDay() {
+        if (typeof sharedRouteState === 'undefined' || !sharedRouteState.active || !sharedRouteState.snapshot) return '';
+        if (!shareFlag('share_run_day')) return '';
+        var token = normalizeRunDay(sharedRouteState.snapshot.run_day);
+        return token && token !== 'auto' ? token : '';
+      }
+      // A link can be drawn before the switches arrive: its day text is drawn again when they do.
+      window.addEventListener('sg:flags', function() {
+        if (typeof sharedRouteState !== 'undefined' && sharedRouteState.active &&
+            typeof updateDepartureTriggerText === 'function') updateDepartureTriggerText();
+      });
       function currentRunDayIsAuto() {
         return normalizeRunDay(selectedRunDay) === 'auto' && currentRunDay() !== '' &&
           !((typeof favoriteRouteState !== 'undefined' && favoriteRouteState.active) ||
@@ -19903,6 +19923,7 @@
       function runDaySelectionLabel(value, groups) {
         var token = value || currentRunDay();
         if (!token) return '';
+        if (!value) token = sharedRunDay() || token;
         if (token === 'all') return '전체';
         var list = groups || activeWeekdayGroups();
         for (var i = 0; i < list.length; i += 1) {
@@ -31755,12 +31776,15 @@
         sharedRouteState.snapshot = null;
         sharedRouteState.createdAt = '';
         sharedRouteState.expiresAt = '';
+        sharedRouteState.extraDeparture = null;
         clearSharedRouteContextLock();
         pendingSharedRouteToken = '';
         updateMapActionButtonVisibility();
         cancelSharedRoutePanelAttention(false);
         removeRouteSnapshotBanner();
         if (opts.replaceUrl !== false) replaceUrlWithHomePath();
+        // The day text of the search condition depends on whether a shared link is open.
+        if (typeof updateDepartureTriggerText === 'function') updateDepartureTriggerText();
       }
 
       function deactivateFavoriteRouteView() {
@@ -36853,6 +36877,21 @@
           place.address_name || ''
         );
         var routeName = String(option.route_name || '').trim() || '-';
+        var extraShare = snapshot.extra_departure && typeof snapshot.extra_departure === 'object'
+          ? snapshot.extra_departure : null;
+        if (extraShare && String(extraShare.departure_time || '').trim()) {
+          // A departure of one day's dispatch only: its time and its day, no stop times (they are assumed).
+          var extraDay = formatSharedExtraDate(extraShare.service_date);
+          return {
+            lines: [
+              '[셔틀Go: 셔틀 검색]',
+              '(' + getRouteShareKindLabel(option, isDepart) + ') ' + routeName,
+              formatRouteShareDepartureLine(extraShare.departure_time),
+              (extraDay ? extraDay + ' ' : '') + '하루만 추가 배차된 편입니다.'
+            ],
+            has_eta: false
+          };
+        }
         var timelineData = getActiveRouteTimelineData(option, placeName, isDepart) || null;
         var infoLine = '';
         if (timelineData && timelineData.has_eta) {
@@ -37060,6 +37099,11 @@
         var walkSnapshot = getSuccessfulWalkShareSnapshot(option, isDepart);
         if (walkSnapshot) snapshot.walk_path = walkSnapshot;
         snapshot.route_mode_state = buildShareableRouteModeState(option);
+        if (shareFlag('share_run_day')) {
+          // The weekday choice of this search: the link names it and "search again" repeats it.
+          var sharedDay = sharedRunDay() || currentRunDay();
+          if (sharedDay) snapshot.run_day = sharedDay;
+        }
         return snapshot;
       }
 
@@ -37129,6 +37173,32 @@
         return snapshot;
       }
 
+      // "2026-12-01" -> "12월 1일" ('' when it is not a date).
+      function formatSharedExtraDate(dateText) {
+        var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateText || '').trim());
+        return match ? Number(match[2]) + '월 ' + Number(match[3]) + '일' : '';
+      }
+      // What the shared view says above the card. A link to a departure that was only in one
+      // day's dispatch says what became of it (server switch share_extra_departure).
+      function sharedRouteBannerMessage() {
+        var extra = sharedRouteState.extraDeparture;
+        if (!extra || !extra.time) return '이 결과는 공유 시점 기준입니다.';
+        var day = formatSharedExtraDate(extra.serviceDate);
+        if (extra.state === 'active') {
+          return '오늘만 추가 배차된 ' + extra.time + ' 편입니다. 도착 시간은 추정치입니다.';
+        }
+        if (extra.state === 'expired') {
+          return (day ? day + ' ' : '') + '하루만 추가 배차된 ' + extra.time + ' 편의 공유입니다. 지금은 이 노선의 정규 시간표를 보여 드립니다.';
+        }
+        if (extra.state === 'listed') {
+          return '공유받은 ' + extra.time + ' 편은 이제 정규 시간표에 있습니다. 최신 정보로 다시 검색해 주세요.';
+        }
+        if (extra.state === 'cancelled') {
+          return '공유받은 ' + extra.time + ' 추가 배차 편은 지금 오늘 배차에 없습니다. 이 노선의 정규 시간표를 보여 드립니다.';
+        }
+        return '공유받은 ' + extra.time + ' 추가 배차 편을 지금 확인할 수 없습니다. 이 노선의 정규 시간표를 보여 드립니다.';
+      }
+
       function renderSharedRouteBanner() {
         removeRouteSnapshotBanner();
         if (!sharedRouteState.active || !routeOptionsWrap || !routeOptionsWrap.classList.contains('show')) return;
@@ -37137,7 +37207,7 @@
         banner.innerHTML =
           '<div class="route-shared-banner-text">' +
             '<span class="route-shared-banner-badge">공유된 결과</span>' +
-            '<span class="route-shared-banner-message">이 결과는 공유 시점 기준입니다.</span>' +
+            '<span class="route-shared-banner-message">' + escapeHtml(sharedRouteBannerMessage()) + '</span>' +
           '</div>' +
           '<div class="route-shared-banner-actions">' +
             '<button type="button" class="route-shared-banner-btn" id="sharedRouteRefreshBtn">최신 정보로 다시 검색</button>' +
@@ -37394,8 +37464,10 @@
         }
         primeSharedWalkCache(snapshot, routeOption, isDepart);
         applySnapshotRouteModeStateToOption(routeOption, snapshot);
+        var sharedExtraToSelect = applySharedRouteToday(routeOption, snapshot, meta);
         currentPinnedRouteId = Number(routeOption.route_id || 0) || 0;
-        var shouldRestoreSharedDetail = !!snapshot.shared_detail_open && !isMobile();
+        // A shared departure of today's dispatch only is shown in the open timetable.
+        var shouldRestoreSharedDetail = (!!snapshot.shared_detail_open || !!sharedExtraToSelect) && !isMobile();
         if (isMobile()) {
           setSheetState('sheet-peek');
         }
@@ -37406,6 +37478,12 @@
         renderRouteOptions(options, placeName, isDepart, '', true, '', selectedRouteTimeBasis);
         renderSharedRouteBanner();
         startSharedRoutePanelAttention();
+        if (sharedExtraToSelect) {
+          // The shared departure is the selected one whenever the card's timetable is open.
+          selectRouteDispatchExtra(
+            routeOptionsWrap ? routeOptionsWrap.querySelector('.route-option-card') : null,
+            routeOption, sharedExtraToSelect);
+        }
 
         if (shouldRestoreSharedDetail) {
           var sharedCard = routeOptionsWrap ? routeOptionsWrap.querySelector('.route-option-card') : null;
@@ -37421,6 +37499,42 @@
             );
           }
         }
+      }
+
+      // Today's dispatch of a shared route, from the response that opened the link (server
+      // switch share_dispatch), and the shared departure when it was one of a day's dispatch
+      // only (share_extra_departure). Returns that departure when it is to be shown selected.
+      // What the response carries decides, not the page's copy of the switches: the link's
+      // response can arrive before the switches do, and with a switch off the server sends
+      // neither field, which leaves the shared view as it was.
+      function applySharedRouteToday(option, snapshot, meta) {
+        sharedRouteState.extraDeparture = null;
+        if (!option || isShuttleTransferOption(option)) return null;
+        var dispatch = normalizeRouteDispatch(meta && meta.dispatch);
+        if (dispatch) {
+          option.__dispatch = dispatch;
+          option.__dispatchShared = true;
+          option.__dispatchKey = routeDispatchKey(option);
+        }
+        var extra = snapshot && snapshot.extra_departure;
+        var state = String(meta && meta.extraDepartureState || '');
+        if (!state || !extra || typeof extra !== 'object' ||
+            routeDispatchAxisMinutes(extra.departure_time) == null) return null;
+        var time = String(extra.departure_time);
+        var listed = null;
+        (dispatch ? dispatch.extra : []).forEach(function(item) { if (item.departure_time === time) listed = item; });
+        if (state === 'active' && !listed) state = 'unknown';
+        sharedRouteState.extraDeparture = { time: time, serviceDate: String(extra.service_date || ''), state: state };
+        if (state !== 'active') return null;
+        if (Array.isArray(extra.route_stops) && extra.route_stops.length) {
+          // Its assumed stop times came with the link: no request is needed to show them.
+          option.__dispatchExtraCache = option.__dispatchExtraCache || {};
+          option.__dispatchExtraCache[String(option.day_type || selectedDayType) + '|' + getTodayKstDateText() + '|' + time] = {
+            assumed: true, selected_departure_time: time, service_date: String(extra.service_date || ''),
+            route_stops: cloneJsonValue(extra.route_stops) || []
+          };
+        }
+        return listed;
       }
 
       function runLatestSearchFromSharedRoute() {
@@ -37457,7 +37571,14 @@
         );
         fetchResolvedEndpointSelection(siteId, dayType, direction, Array.isArray(snapshot.selected_endpoints) ? snapshot.selected_endpoints : [], normalizeRouteKind(snapshot.route_kind))
           .then(function(endpointPayload) {
-            return applyResolvedRouteSearchContext(snapshot, {
+            // The weekday choice the link carries is repeated (server switch share_run_day);
+            // without it, or with the switch off, the search follows today as before.
+            var context = snapshot;
+            if (snapshot.run_day != null && !shareFlag('share_run_day')) {
+              context = Object.assign({}, snapshot);
+              delete context.run_day;
+            }
+            return applyResolvedRouteSearchContext(context, {
               endpoint_options: endpointPayload.endpoint_options || [],
               resolved_selected_endpoints: endpointPayload.resolved_selected_endpoints || []
             });
@@ -37510,7 +37631,9 @@
               hydrateSharedRouteSnapshot(result.data && result.data.snapshot || {}, {
                 token: result.data && result.data.token || cleanToken,
                 createdAt: result.data && result.data.created_at || '',
-                expiresAt: result.data && result.data.expires_at || ''
+                expiresAt: result.data && result.data.expires_at || '',
+                dispatch: result.data && result.data.dispatch || null,
+                extraDepartureState: result.data && result.data.extra_departure_state || ''
               });
               var openSource = (window.location.search.indexOf('share=') >= 0) ? 'share_query_param' : 'share_path';
               var sharedSnapshot = result.data && result.data.snapshot || {};
@@ -39656,6 +39779,12 @@
             var snapshot = buildRouteShareSnapshot(option, card);
             if (!snapshot) {
               throw new Error('공유 링크를 만들 수 없습니다.');
+            }
+            // A selected departure of today's dispatch only is what gets shared (server switch
+            // share_extra_departure). The server fills in its day and its assumed stop times.
+            var sharedExtra = selectedDispatchExtraForShare(option);
+            if (sharedExtra) {
+              snapshot.extra_departure = { departure_time: sharedExtra.time, service_date: sharedExtra.serviceDate };
             }
             var shareCacheKey = getRouteShareCacheKey(snapshot);
             setRouteShareButtonLoading(button, '링크 생성 중');
@@ -46000,11 +46129,25 @@
           : '';
         if (!dispatch) option.__dispatchExtra = null;
       }
+      function routeDispatchKey(option) {
+        return String(option.route_id || '') + '|' + String(option.day_type || selectedDayType) + '|' + getTodayKstDateText();
+      }
       function currentRouteDispatch(option) {
         if (!option || !option.__dispatch || isShuttleTransferOption(option)) return null;
-        if (sharedRouteState.active || (favoriteRouteState.active && option.__favoriteSnapshotOnly)) return null;
-        var key = String(option.route_id || '') + '|' + String(option.day_type || selectedDayType) + '|' + getTodayKstDateText();
-        return option.__dispatchKey === key ? option.__dispatch : null;
+        // A shared link shows the dispatch its own response brought (applySharedRouteToday), no other.
+        if ((sharedRouteState.active && !option.__dispatchShared) ||
+            (favoriteRouteState.active && option.__favoriteSnapshotOnly)) return null;
+        return option.__dispatchKey === routeDispatchKey(option) ? option.__dispatch : null;
+      }
+      // The selected departure of today's dispatch only, when a share may carry it (server
+      // switch share_extra_departure): { time, serviceDate }, or null.
+      function selectedDispatchExtraForShare(option) {
+        if (!shareFlag('share_extra_departure') || !option || isShuttleTransferOption(option)) return null;
+        var selected = option.__dispatchExtra;
+        var dispatch = currentRouteDispatch(option);
+        if (!selected || !selected.time || !dispatch) return null;
+        var listed = dispatch.extra.some(function(item) { return item.departure_time === selected.time; });
+        return listed ? { time: String(selected.time), serviceDate: String(dispatch.service_date || '') } : null;
       }
       function routeDispatchCheckedText(dispatch) {
         var match = /T(\d{2}:\d{2})/.exec(String(dispatch && dispatch.checked_at || ''));
