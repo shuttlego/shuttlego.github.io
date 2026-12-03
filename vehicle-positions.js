@@ -621,7 +621,12 @@
         'stop_unavailable','departure_unavailable','invalid_request'].includes(reason);
     }
     function isOtherServiceDay(reason) {
-      return ['different_service_date','different_day_type'].includes(reason);
+      return ['different_service_date','different_day_type','different_run_day'].includes(reason);
+    }
+    // "금요일" / "월·화요일" from the day bits of a departure (Monday 1 … Friday 16); '' when unknown.
+    function runDaysText(mask) {
+      var names=['월','화','수','목','금'].filter(function(name,index) { return (Number(mask) & (1 << index)) !== 0; });
+      return names.length ? names.join('·')+'요일' : '';
     }
     function dayTypeLabel(code) {
       return {weekday:'평일',monday:'월요일',saturday:'토요일',holiday:'휴일',familyday:'패밀리데이'}[code] || '';
@@ -632,6 +637,11 @@
         var selected=dayTypeLabel(context.day_type), current=dayTypeLabel((entry.reasonDetails || {}).current_day_type);
         return '선택한 운행편은 '+(selected ? selected+' 시간표입니다.' : '현재 운행일과 다른 시간표입니다.')+
           (current ? ' 오늘은 '+current+' 시간표가 적용되어 실시간 위치를 확인할 수 없습니다.' : ' 현재 운행일의 실시간 위치만 확인할 수 있습니다.');
+      }
+      if (reason==='different_run_day') {
+        var days=runDaysText((entry.reasonDetails || {}).run_days);
+        return '선택한 '+(departure ? departure+' 출발편은 ' : '출발편은 ')+(days ? days+'에만 다닙니다.' : '오늘 다니지 않습니다.')+
+          ' 운행하는 날에 실시간 위치를 확인할 수 있습니다.';
       }
       if (reason==='different_service_date') {
         var date=/^\d{4}-(\d{2})-(\d{2})$/.exec(context.service_date || '');
