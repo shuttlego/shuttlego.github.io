@@ -196,11 +196,11 @@
         // The previous visit's bootstrap responses are kept in localStorage. On the
         // next visit the shim answers the first-screen GETs from that copy at once
         // while the fresh bootstrap is still on its way, then switches to the fresh
-        // one. Login state (auth/me) and ads are never answered from the copy.
+        // one. Login state (auth/me), ads and the board list are never answered from the copy.
         // Devices outside the "boot_snapshot_percent" switch keep no copy.
         var SNAP_KEY = 'sg_boot_snapshot_v1';
         var SNAP_MAX_AGE_MS = 24 * 3600 * 1000;
-        var SNAP_NEVER = /^\/api\/(auth\/me|ads)$/;
+        var SNAP_NEVER = /^\/api\/(auth\/me|ads|board\/posts)$/;
         var buildId = window.__SG_BUILD || 'src';
         var snapEntries = null;   // stored responses usable on this visit
         var snapServed = {};      // key -> body text that was answered from the copy
@@ -1395,7 +1395,8 @@
       background: #f1f5f9;
       border-color: #cbd5e1;
     }
-    .notice-open-btn.has-unread-notice::after {
+    .notice-open-btn.has-unread-notice::after,
+    .notice-open-btn.has-unread-notif::after {
       content: "";
       position: absolute;
       top: 6px;
@@ -6053,6 +6054,287 @@
     @media (max-width: 768px) {
       .btn-map-stops { width: 44px; height: 44px; }
       .btn-map-stops svg { width: 26px; height: 26px; }
+    }
+    /* Board (switch: board). The speech-bubble button sits above the stops button. On a PC
+       the board is a panel to the right of the map, as wide as the result panel; on a phone
+       it is a layer over the whole screen. */
+    .btn-map-board[hidden] { display: none !important; }
+    .btn-map-board {
+      position: relative;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      border: none;
+      background: #fff;
+      color: #1e293b;
+      box-shadow: 0 2px 8px rgba(0,0,0,.15);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background .15s, box-shadow .15s;
+    }
+    .btn-map-board svg { width: 24px; height: 24px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .btn-map-board:hover { background: #f5f5f5; box-shadow: 0 2px 12px rgba(0,0,0,.2); }
+    .btn-map-board.active { background: #1428A0; color: #fff; }
+    .btn-map-board.shared-route-hidden { display: none !important; }
+    .btn-map-board-dot { position: absolute; right: 3px; top: 3px; width: 10px; height: 10px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 2px #fff; }
+    .btn-map-board-dot[hidden] { display: none; }
+    .board-panel[hidden], .board-panel [hidden] { display: none !important; }
+    .board-panel {
+      position: relative;
+      width: 320px;
+      max-width: 40vw;
+      flex: 0 0 auto;
+      background: #fff;
+      box-shadow: -2px 0 12px rgba(0,0,0,.1);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 5;
+      color: #111827;
+      line-height: 1.45;
+    }
+    .board-view { position: absolute; inset: 0; display: flex; flex-direction: column; background: #fff; min-height: 0; }
+    .board-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 12px 0 16px; border-bottom: 1px solid #eee; }
+    .board-title { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: 700; }
+    .board-title.center { text-align: center; }
+    .board-head-label { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; color: #374151; }
+    .board-write-btn, .board-submit-btn {
+      font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+      color: #1428A0; background: #fff; border: 1px solid #c9d0f2; border-radius: 999px; padding: 6px 12px;
+      display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    }
+    .board-write-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .board-submit-btn { background: #1428A0; color: #fff; border-color: #1428A0; }
+    .board-submit-btn:disabled { background: #e5e7eb; color: #9ca3af; border-color: #e5e7eb; cursor: default; }
+    .board-icon-btn, .board-close-btn {
+      flex: 0 0 auto; width: 36px; height: 36px; border: none; background: transparent; color: #374151; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font: inherit; padding: 0;
+    }
+    .board-icon-btn:hover, .board-close-btn:hover { background: #f3f4f6; }
+    .board-icon-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .board-icon-btn.dots svg { fill: currentColor; stroke: none; }
+    .board-icon-btn.cross { font-size: 28px; line-height: 1; font-weight: 300; }
+    .board-close-btn { display: none; font-size: 28px; line-height: 1; font-weight: 300; }
+    .board-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+    .board-pin {
+      display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 16px; border: none; border-bottom: 1px solid #eef0f6;
+      background: #f5f7ff; color: #374151; font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+    }
+    .board-pin-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .board-badge { flex: 0 0 auto; font-size: 11px; font-weight: 700; color: #1428A0; background: #e1e6fb; border-radius: 4px; padding: 1px 6px; }
+    .board-badge.gray { color: #4b5563; background: #eef0f3; }
+    .board-post { padding: 14px 16px 10px; border-bottom: 1px solid #f0f1f4; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+    .board-post:hover { background: #fafbfc; }
+    .board-post:focus-visible, .board-pin:focus-visible { outline: 2px solid rgba(20, 40, 160, .42); outline-offset: -2px; }
+    .board-by { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; font-size: 12.5px; color: #6b7280; }
+    .board-by b { color: #374151; font-weight: 600; }
+    .board-av {
+      flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700; background: hsl(var(--board-hue, 220) 70% 92%); color: hsl(var(--board-hue, 220) 45% 34%);
+    }
+    .board-edited { color: #9ca3af; }
+    .board-post-title { margin: 0; font-size: 15.5px; line-height: 1.38; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+    .board-post-preview {
+      margin: 0; font-size: 13.5px; color: #6b7280; line-height: 1.45; overflow-wrap: anywhere;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .board-stats { display: flex; align-items: center; gap: 14px; font-size: 12.5px; color: #6b7280; font-variant-numeric: tabular-nums; }
+    .board-stat, .board-like {
+      display: inline-flex; align-items: center; gap: 5px; border: none; background: transparent; color: inherit;
+      font: inherit; padding: 4px 0; margin: 0; -webkit-tap-highlight-color: transparent;
+    }
+    .board-like, button.board-stat { cursor: pointer; }
+    .board-like:disabled { opacity: .6; }
+    .board-stats svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+    .board-like.is-liked { color: #e11d48; }
+    .board-like.is-liked svg { fill: currentColor; }
+    .board-more { margin-left: auto; border: none; background: transparent; color: #9ca3af; font: inherit; font-weight: 700; letter-spacing: 1px; padding: 4px 2px 4px 10px; cursor: pointer; }
+    .board-list-foot, .board-empty { padding: 22px 16px; text-align: center; font-size: 13.5px; color: #9ca3af; }
+    .board-list-foot:empty { display: none; }
+    .board-empty.small { padding: 16px; }
+    .board-retry { border: 1px solid #d1d5db; background: #fff; border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; color: #374151; cursor: pointer; margin-left: 6px; }
+    .board-fab {
+      display: none; position: absolute; right: 16px; bottom: 20px; border: none; cursor: pointer;
+      background: #1428A0; color: #fff; font: inherit; font-size: 15px; font-weight: 700; border-radius: 999px; padding: 12px 18px;
+      align-items: center; gap: 7px; box-shadow: 0 6px 16px rgba(20, 40, 160, .35);
+    }
+    .board-fab svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .board-detail-post { padding: 16px 16px 12px; display: flex; flex-direction: column; gap: 9px; border-bottom: 8px solid #f3f4f6; }
+    .board-detail-title { margin: 0; font-size: 18px; line-height: 1.36; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+    .board-detail-body { font-size: 14.5px; color: #1f2937; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .board-comments-head { padding: 12px 16px 4px; font-size: 13.5px; font-weight: 700; color: #374151; }
+    .board-comment { padding: 10px 16px 6px; display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid #f0f1f4; }
+    .board-comment.is-reply { background: #f7f8fa; padding-left: 40px; }
+    .board-comment.is-deleted { color: #9ca3af; padding-bottom: 10px; }
+    .board-comment.is-new { animation: board-flash 1.6s ease-out; }
+    @keyframes board-flash { from { background: #eef1ff; } }
+    .board-comment-body { font-size: 14px; line-height: 1.5; color: #1f2937; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .board-comment.is-deleted .board-comment-body { color: #9ca3af; }
+    .board-comment .board-stats { font-size: 12px; }
+    .board-comment .board-stats svg { width: 15px; height: 15px; }
+    .board-comment-form { flex: 0 0 auto; border-top: 1px solid #e5e7eb; background: #fff; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+    .board-reply-target { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; color: #4b5563; background: #f5f7ff; border-radius: 8px; padding: 5px 10px; }
+    .board-reply-target button { border: none; background: transparent; color: #6b7280; font: inherit; cursor: pointer; padding: 2px 4px; }
+    .board-comment-row { display: flex; align-items: flex-end; gap: 8px; }
+    .board-comment-row textarea {
+      flex: 1; min-width: 0; resize: none; border: none; outline: none; background: #f3f4f6; border-radius: 18px; padding: 9px 14px;
+      font: inherit; font-size: 16px; line-height: 1.4; color: #111827; max-height: 120px;
+    }
+    .board-comment-row textarea:focus-visible { box-shadow: 0 0 0 2px rgba(20, 40, 160, .25); }
+    .board-form { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+    .board-field { display: flex; flex-direction: column; gap: 6px; }
+    .board-field label { font-size: 13px; font-weight: 600; color: #374151; display: flex; justify-content: space-between; }
+    .board-field label span { font-weight: 400; color: #9ca3af; font-variant-numeric: tabular-nums; }
+    .board-field input, .board-field textarea {
+      border: 1px solid #d1d5db; border-radius: 10px; padding: 11px 12px; font: inherit; font-size: 16px; color: #111827; background: #fff; outline: none; width: 100%;
+    }
+    .board-field textarea { min-height: 220px; line-height: 1.55; resize: vertical; }
+    .board-field input:focus-visible, .board-field textarea:focus-visible { border-color: #1428A0; box-shadow: 0 0 0 3px rgba(20, 40, 160, .12); }
+    .board-field .is-bad { border-color: #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, .12); }
+    .board-form-error { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; border-radius: 10px; padding: 11px 12px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+    .board-form-hint { margin: 0; font-size: 12.5px; color: #9ca3af; line-height: 1.5; }
+    .board-sheet-backdrop { position: absolute; inset: 0; background: rgba(15, 23, 42, .45); display: flex; align-items: flex-end; z-index: 3; }
+    .board-sheet { width: 100%; background: #fff; border-radius: 18px 18px 0 0; padding: 8px 16px 12px; display: flex; flex-direction: column; }
+    .board-sheet-title { padding: 12px 4px 8px; font-size: 14px; color: #4b5563; line-height: 1.5; }
+    .board-sheet-item { border: none; border-top: 1px solid #f0f1f4; background: transparent; font: inherit; font-size: 16px; color: #111827; text-align: left; padding: 15px 4px; cursor: pointer; }
+    .board-sheet-item:first-child { border-top: 0; }
+    .board-sheet-item.danger { color: #dc2626; }
+    .board-sheet-item.cancel { text-align: center; color: #6b7280; }
+    .board-toast {
+      position: absolute; left: 12px; right: 12px; bottom: 72px; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: rgba(17, 24, 39, .94); color: #fff; font-size: 13.5px; line-height: 1.45; border-radius: 10px; padding: 10px 14px;
+      opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity .18s ease, transform .18s ease;
+    }
+    .board-toast.show { opacity: 1; transform: none; pointer-events: auto; }
+    .board-toast button { flex: 0 0 auto; border: none; background: transparent; color: #a5b4fc; font: inherit; font-weight: 700; cursor: pointer; padding: 2px 4px; }
+    .board-head-spacer { display: none; }
+    /* Board additions (switches: board_links, board_rules_consent): an address in a body shown
+       as a chip, the comment an address points at, and the rules sheet. */
+    .board-link {
+      display: inline-flex; align-items: center; gap: 5px; max-width: 100%; vertical-align: bottom; margin: 1px 0; padding: 3px 9px;
+      border-radius: 8px; background: #eef1ff; color: #1428A0; font-size: .93em; font-weight: 600; line-height: 1.4; text-decoration: none; cursor: pointer;
+    }
+    .board-link svg { width: 14px; height: 14px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .board-link span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .board-link.is-gone { background: #f3f4f6; color: #9ca3af; font-weight: 500; cursor: default; }
+    .board-comment.is-focus { animation: board-focus 2.4s ease-out; }
+    @keyframes board-focus { 0%, 55% { background: #e4e9ff; } }
+    .board-rules { padding: 14px 4px 6px; display: flex; flex-direction: column; gap: 10px; }
+    .board-rules h3 { margin: 0; font-size: 17px; font-weight: 700; color: #111827; }
+    .board-rules ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #374151; line-height: 1.5; }
+    .board-rules-actions { display: flex; gap: 8px; padding: 8px 0 4px; }
+    .board-rules-actions button { flex: 1; border-radius: 10px; padding: 13px 10px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid #d1d5db; background: #fff; color: #374151; }
+    .board-rules-actions button.primary { flex: 2; background: #1428A0; border-color: #1428A0; color: #fff; }
+    /* The bell and the inbox (switch: notifications). With the switch off none of these classes is set. */
+    .notice-open-btn .notif-bell-icon { display: none; }
+    .notice-open-btn.is-bell svg { display: none; }
+    .notice-open-btn.is-bell .notif-bell-icon { display: block; }
+    .route-mode-profile-btn.has-notif-dot { position: relative; }
+    .route-mode-profile-btn.has-notif-dot::after {
+      content: ""; position: absolute; top: 6px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 2px #fff;
+    }
+    .account-menu-item-icon-svg { width: 24px; height: 24px; flex: 0 0 auto; fill: none; stroke: #475569; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .account-menu-item .notif-menu-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; }
+    .account-menu-item .notif-menu-dot[hidden] { display: none; }
+    .notif-backdrop { position: fixed; inset: 0; z-index: 213; background: transparent; }
+    .notif-backdrop[hidden], .notif-panel[hidden], .notif-panel [hidden] { display: none !important; }
+    .notif-panel {
+      position: fixed; z-index: 214; top: 64px; right: 12px; width: 380px; max-width: calc(100vw - 24px); max-height: min(600px, calc(100vh - 84px));
+      background: #fff; color: #111827; border: 1px solid #e5e7eb; border-radius: 14px; box-shadow: 0 16px 40px rgba(15, 23, 42, .18);
+      display: flex; flex-direction: column; overflow: hidden; line-height: 1.45;
+    }
+    .notif-view { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+    .notif-head { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; height: 52px; padding: 0 8px 0 16px; border-bottom: 1px solid #eee; }
+    .notif-head .notif-icon-btn:first-child { margin-left: -10px; }
+    .notif-title { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: 700; }
+    .notif-text-btn { border: none; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: #1428A0; cursor: pointer; padding: 8px; border-radius: 8px; white-space: nowrap; }
+    .notif-text-btn:disabled { color: #9ca3af; cursor: default; }
+    .notif-icon-btn {
+      flex: 0 0 auto; width: 36px; height: 36px; border: none; background: transparent; color: #374151; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font: inherit; padding: 0;
+    }
+    .notif-icon-btn:hover, .notif-text-btn:hover:not(:disabled) { background: #f3f4f6; }
+    .notif-icon-btn svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .notif-icon-btn.cross { font-size: 28px; line-height: 1; font-weight: 300; }
+    .notif-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+    .notif-line {
+      display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 13px 16px; border: none; border-bottom: 1px solid #f0f1f4;
+      background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
+    }
+    .notif-line:hover { background: #fafbfc; }
+    .notif-line.is-unread { background: #f3f5ff; }
+    .notif-line.is-unread:hover { background: #ecefff; }
+    .notif-line:focus-visible { outline: 2px solid rgba(20, 40, 160, .42); outline-offset: -2px; }
+    .notif-ico { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #e1e6fb; color: #1428A0; }
+    .notif-ico svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .notif-ico.like { background: #ffe4ea; color: #e11d48; }
+    .notif-ico.like svg { fill: currentColor; }
+    .notif-ico.rank { background: #fef3c7; color: #b45309; }
+    .notif-ico.warn { background: #fee2e2; color: #b91c1c; }
+    .notif-ico.notice { background: #e5e7eb; color: #374151; }
+    .notif-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .notif-text { font-size: 14px; color: #1f2937; overflow-wrap: anywhere; }
+    .notif-text b { font-weight: 700; }
+    .notif-sub { font-size: 13px; color: #6b7280; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .notif-sub.gone { color: #9ca3af; }
+    .notif-time { font-size: 12px; color: #9ca3af; }
+    .notif-dot { flex: 0 0 auto; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: #1428A0; }
+    .notif-foot { padding: 22px 16px; text-align: center; font-size: 13.5px; color: #9ca3af; }
+    .notif-foot:empty { display: none; }
+    .notif-retry { border: 1px solid #d1d5db; background: #fff; border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; color: #374151; cursor: pointer; margin-left: 6px; }
+    .notif-login { padding: 18px 16px 22px; display: flex; flex-direction: column; gap: 12px; text-align: center; font-size: 13.5px; color: #4b5563; line-height: 1.5; }
+    .notif-login button { border: none; border-radius: 10px; background: #1428A0; color: #fff; font: inherit; font-size: 15px; font-weight: 700; padding: 12px; cursor: pointer; }
+    .notif-pref { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid #f0f1f4; }
+    .notif-pref-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .notif-pref-text b { font-size: 15px; font-weight: 600; }
+    .notif-pref-text span { font-size: 12.5px; color: #6b7280; line-height: 1.45; }
+    .notif-switch { position: relative; flex: 0 0 auto; width: 46px; height: 28px; }
+    .notif-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .notif-switch i { position: absolute; inset: 0; border-radius: 999px; background: #d1d5db; transition: background-color .15s ease; pointer-events: none; }
+    .notif-switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform .15s ease; }
+    .notif-switch input:checked + i { background: #1428A0; }
+    .notif-switch input:checked + i::after { transform: translateX(18px); }
+    .notif-switch input:focus-visible + i { box-shadow: 0 0 0 3px rgba(20, 40, 160, .25); }
+    .notif-pref-note { padding: 14px 16px; font-size: 12.5px; color: #9ca3af; line-height: 1.5; }
+    .notif-pref-head { padding: 18px 16px 6px; font-size: 13px; font-weight: 700; color: #374151; border-top: 8px solid #f3f4f6; }
+    .notif-push-ask { padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; color: #4b5563; line-height: 1.5; }
+    .notif-push-ask.is-hint { border-bottom: 1px solid #f0f1f4; background: #f8faff; }
+    .notif-push-ask .notif-push-actions { display: flex; gap: 8px; }
+    .notif-push-ask button { flex: 1; border: none; border-radius: 10px; background: #1428A0; color: #fff; font: inherit; font-size: 14.5px; font-weight: 700; padding: 11px; cursor: pointer; }
+    .notif-push-ask button.plain { flex: 0 0 auto; background: #eef0f4; color: #374151; font-weight: 600; padding: 11px 16px; }
+    @media (max-width: 768px) {
+      .notif-backdrop { display: none; }
+      .notif-panel {
+        top: 0 !important; right: 0 !important; left: 0; bottom: 0; width: 100%; max-width: none; max-height: none;
+        border: none; border-radius: 0; box-shadow: none;
+      }
+      .notif-head { height: 58px; }
+      .notif-title { font-size: 19px; }
+      .notif-text { font-size: 15px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .notif-switch i, .notif-switch i::after { transition: none; }
+      .board-comment.is-focus { animation: none; }
+    }
+    @media (max-width: 768px) {
+      .btn-map-board { width: 44px; height: 44px; }
+      .btn-map-board svg { width: 22px; height: 22px; }
+      .board-panel { position: fixed; left: 0; right: 0; top: 0; height: 100%; width: 100%; max-width: none; z-index: 105; box-shadow: none; }
+      .board-head { height: 58px; }
+      .board-title { font-size: 19px; }
+      .board-close-btn { display: inline-flex; }
+      .board-write-btn, .board-head-label { display: none; }
+      .board-head-spacer { display: block; flex: 1; }
+      .board-fab { display: inline-flex; }
+      .board-post-title { font-size: 17px; }
+      .board-post-preview { font-size: 14.5px; }
+      .board-detail-title { font-size: 20px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .board-toast { transition: none; }
+      .board-comment.is-new { animation: none; }
     }
     /* The same stop pin as on a drawn route, half as large again. The tip of the image is at
        50% / 93.5%. The colour says what a bus does there: blue where it only picks up, orange
@@ -11367,6 +11649,7 @@
               <path d="M3 11.5v1a2.5 2.5 0 0 0 2.5 2.5H6l1.8 4h2.2L8.6 15H13l5 3V6l-5 3H5.5A2.5 2.5 0 0 0 3 11.5z"></path>
               <path d="M20 9a4 4 0 0 1 0 6"></path>
             </svg>
+            <svg class="notif-bell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
           </button>
           <button type="button" class="mobile-menu-btn" id="mobileMenuTrigger" title="메뉴" aria-label="메뉴">☰</button>
         </div>
@@ -11385,6 +11668,7 @@
           <path d="M3 11.5v1a2.5 2.5 0 0 0 2.5 2.5H6l1.8 4h2.2L8.6 15H13l5 3V6l-5 3H5.5A2.5 2.5 0 0 0 3 11.5z"></path>
           <path d="M20 9a4 4 0 0 1 0 6"></path>
         </svg>
+        <svg class="notif-bell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
       </button>
       <button type="button" class="profile-menu-trigger" id="profileMenuTrigger" title="메뉴" aria-label="메뉴">☰</button>
     </div>
@@ -11556,6 +11840,28 @@
     <div class="endpoint-picker-list" id="endpointPickerList" role="listbox"></div>
   </div>
 
+  <div class="notif-backdrop" id="notifBackdrop" hidden></div>
+  <section class="notif-panel" id="notifPanel" role="dialog" aria-label="알림" hidden>
+    <div class="notif-view" id="notifListView">
+      <div class="notif-head">
+        <h2 class="notif-title">알림</h2>
+        <button type="button" class="notif-text-btn" id="notifReadAllBtn" hidden>모두 읽음</button>
+        <button type="button" class="notif-icon-btn" id="notifSettingsBtn" aria-label="알림 설정" title="알림 설정" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button>
+        <button type="button" class="notif-icon-btn cross" id="notifCloseBtn" aria-label="알림 닫기">×</button>
+      </div>
+      <div class="notif-scroll" id="notifScroll">
+        <div id="notifList"></div>
+        <div class="notif-foot" id="notifFoot"></div>
+      </div>
+    </div>
+    <div class="notif-view" id="notifSettingsView" hidden>
+      <div class="notif-head">
+        <button type="button" class="notif-icon-btn" id="notifSettingsBackBtn" aria-label="알림 목록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg></button>
+        <h2 class="notif-title">알림 설정</h2>
+      </div>
+      <div class="notif-scroll"><div id="notifSettings"></div></div>
+    </div>
+  </section>
   <div class="account-menu-backdrop" id="accountMenuBackdrop" aria-hidden="true"></div>
   <div class="account-menu" id="accountMenu" role="dialog" aria-label="계정 메뉴">
     <button type="button" class="account-menu-login-btn" id="accountMenuLoginBtn">
@@ -11587,6 +11893,8 @@
       </button>
     </div>
     <div class="account-menu-divider" id="accountMenuDividerAfterPrimary"></div>
+    <button type="button" class="account-menu-item" id="accountMenuNotifBtn" hidden><svg class="account-menu-item-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg><span class="account-menu-item-label">알림</span><span class="notif-menu-dot" id="accountMenuNotifDot" hidden></span></button>
+    <button type="button" class="account-menu-item" id="accountMenuNoticeBtn" hidden><svg class="account-menu-item-icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5v1a2.5 2.5 0 0 0 2.5 2.5H6l1.8 4h2.2L8.6 15H13l5 3V6l-5 3H5.5A2.5 2.5 0 0 0 3 11.5z"></path><path d="M20 9a4 4 0 0 1 0 6"></path></svg><span class="account-menu-item-label">공지</span></button>
     <button type="button" class="account-menu-item" id="accountMenuLeaderboardBtn"><img class="account-menu-item-icon" src="/images/rank_icon.png" alt="" /><span class="account-menu-item-label">랭킹</span></button>
     <button type="button" class="account-menu-item" id="accountMenuFavoritesBtn"><img class="account-menu-item-icon" src="/images/favorite_icon.png" alt="" /><span class="account-menu-item-label">즐겨찾기</span></button>
     <button type="button" class="account-menu-item" id="accountMenuReportsBtn"><img class="account-menu-item-icon" src="/images/report_icon.png" alt="" /><span class="account-menu-item-label">제보 기록</span></button>
@@ -11898,6 +12206,10 @@
         <div class="map-action-row">
           <button type="button" class="btn-arrival-report" id="btnArrivalReport">도착 시간 제보하기</button>
           <div class="map-side-actions">
+            <button type="button" class="btn-map-board" id="btnMapBoard" title="게시판" aria-label="게시판" aria-pressed="false" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+              <span class="btn-map-board-dot" hidden></span>
+            </button>
             <button type="button" class="btn-map-stops" id="btnMapStops" title="정류장 보기" aria-label="정류장 보기" aria-pressed="false" hidden>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle class="map-stops-sign" cx="12" cy="9" r="8.1"/>
@@ -11930,6 +12242,54 @@
         </div>
       </div>
     </div>
+    <aside class="board-panel" id="boardPanel" aria-label="게시판" hidden>
+      <section class="board-view" id="boardListView" aria-label="게시글 목록">
+        <div class="board-head">
+          <h2 class="board-title">게시판</h2>
+          <button type="button" class="board-write-btn" id="boardWriteBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>글쓰기</button>
+          <button type="button" class="board-close-btn" id="boardCloseBtn" aria-label="게시판 닫기">×</button>
+        </div>
+        <div class="board-scroll" id="boardListScroll">
+          <div id="boardList"></div>
+          <div class="board-list-foot" id="boardListFoot"></div>
+        </div>
+        <button type="button" class="board-fab" id="boardFabWrite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>글쓰기</button>
+      </section>
+      <section class="board-view" id="boardDetailView" aria-label="게시글" hidden>
+        <div class="board-head">
+          <button type="button" class="board-icon-btn" id="boardDetailBackBtn" aria-label="목록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <span class="board-head-label">목록</span>
+          <span class="board-head-spacer"></span>
+          <button type="button" class="board-icon-btn dots" id="boardDetailMoreBtn" aria-label="더보기" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+          <button type="button" class="board-close-btn" data-board-close="1" aria-label="게시판 닫기">×</button>
+        </div>
+        <div class="board-scroll" id="boardDetailScroll"><div id="boardDetail"></div></div>
+        <form class="board-comment-form" id="boardCommentForm" hidden>
+          <div class="board-reply-target" id="boardReplyTarget" hidden><span id="boardReplyTargetText"></span><button type="button" id="boardReplyCancelBtn">취소</button></div>
+          <div class="board-comment-row">
+            <textarea id="boardCommentInput" rows="1" maxlength="500" placeholder="댓글을 남겨 보세요" aria-label="댓글"></textarea>
+            <button type="submit" class="board-submit-btn" id="boardCommentSubmit" disabled>등록</button>
+          </div>
+        </form>
+      </section>
+      <section class="board-view" id="boardComposeView" aria-label="글쓰기" hidden>
+        <div class="board-head">
+          <button type="button" class="board-icon-btn cross" id="boardComposeBackBtn" aria-label="글쓰기 닫기">×</button>
+          <h2 class="board-title center" id="boardComposeTitle">글쓰기</h2>
+          <button type="button" class="board-submit-btn" id="boardComposeSubmit" disabled>등록</button>
+        </div>
+        <div class="board-scroll">
+          <div class="board-form">
+            <div class="board-form-error" id="boardComposeError" role="alert" hidden></div>
+            <div class="board-field"><label for="boardTitleInput">제목 <span id="boardTitleCount">0 / 60</span></label><input type="text" id="boardTitleInput" maxlength="60" placeholder="제목을 입력해 주세요" autocomplete="off" /></div>
+            <div class="board-field"><label for="boardBodyInput">본문 <span id="boardBodyCount">0 / 2,000</span></label><textarea id="boardBodyInput" maxlength="2000" placeholder="셔틀에 관한 이야기를 자유롭게 남겨 주세요."></textarea></div>
+            <p class="board-form-hint" id="boardComposeHint"></p>
+          </div>
+        </div>
+      </section>
+      <div class="board-sheet-backdrop" id="boardSheetBackdrop" hidden><div class="board-sheet" id="boardSheet" role="dialog" aria-label="게시판 메뉴"></div></div>
+      <div class="board-toast" id="boardToast" role="status" aria-live="polite"></div>
+    </aside>
     <aside class="ads-right" id="adsRight" aria-label="광고" hidden></aside>
   </main>
   <section class="ads-bottom" id="adsBottom" aria-label="광고" hidden></section>
@@ -11984,6 +12344,7 @@
       var headerEl = document.querySelector('.header');
       var btnMapLeaderboard = document.getElementById('btnMapLeaderboard');
       var btnMapStops = document.getElementById('btnMapStops');
+      var btnMapBoard = document.getElementById('btnMapBoard');
       var mapStopsNotice = document.getElementById('mapStopsNotice');
       // #97 (switch: map_stops). lists: site -> rows [id, lat, lng, name, kind], every stop of
       // the site (kind: 1 pick-up, 2 drop-off, 3 both). bubble: the stop whose bubble is open.
@@ -13246,6 +13607,8 @@
         var hideForSharedRoute = isSharedRouteMapActionSuppressed();
         if (btnMapLeaderboard) btnMapLeaderboard.classList.toggle('shared-route-hidden', hideForSharedRoute);
         if (btnMapStops) btnMapStops.classList.toggle('shared-route-hidden', hideForSharedRoute);
+        if (btnMapBoard) btnMapBoard.classList.toggle('shared-route-hidden', hideForSharedRoute);
+        if (hideForSharedRoute && board.open) closeBoard({ remember: false });
         if (hideForSharedRoute && mapStops.active) exitMapStops({ redraw: false });
         if (hideForSharedRoute) endRouteFocus();
         updateArrivalReportButtonVisibility();
@@ -14236,6 +14599,8 @@
             updateAccountMenuUi();
             refreshAccountMenuRankBadge();
             refreshNoticeSpotlightHint();
+            boardResumeIntent();
+            boardNoteAuth();
             return authState;
           })
           .then(function(state) {
@@ -14255,6 +14620,7 @@
             updateAccountMenuUi();
             refreshAccountMenuRankBadge();
             refreshNoticeSpotlightHint();
+            boardNoteAuth();
             return handleFavoritesAfterAuthRefresh().then(function() {
               return authState;
             });
@@ -15157,6 +15523,7 @@
           backdrop: backdrop,
           modal: modal,
           title: modal.querySelector('.favorite-login-title'),
+          body: modal.querySelector('.favorite-login-body'),
           closeButton: modal.querySelector('[data-favorite-login-close="1"]'),
           providerButtons: Array.prototype.slice.call(modal.querySelectorAll('[data-login-provider]'))
         };
@@ -15164,10 +15531,10 @@
         ensureAuthProviderAvailability();
 
         backdrop.addEventListener('click', function(evt) {
-          if (evt.target === backdrop) closeFavoriteLoginPromptModal();
+          if (evt.target === backdrop) dismissFavoriteLoginPromptModal();
         });
         if (favoriteLoginPromptModal.closeButton) {
-          favoriteLoginPromptModal.closeButton.addEventListener('click', closeFavoriteLoginPromptModal);
+          favoriteLoginPromptModal.closeButton.addEventListener('click', dismissFavoriteLoginPromptModal);
         }
         if (favoriteLoginPromptModal.title) {
           favoriteLoginPromptModal.title.addEventListener('click', handleReviewLoginTitleTap);
@@ -15184,15 +15551,25 @@
           if (!favoriteLoginPromptModal.backdrop.classList.contains('show')) return;
           if (evt.key === 'Escape') {
             evt.preventDefault();
-            closeFavoriteLoginPromptModal();
+            dismissFavoriteLoginPromptModal();
           }
         });
         return favoriteLoginPromptModal;
       }
 
-      function openFavoriteLoginPromptModal() {
+      // Closed without choosing a login: the board forgets which post was waiting.
+      function dismissFavoriteLoginPromptModal() {
+        boardClearIntent();
+        closeFavoriteLoginPromptModal();
+      }
+
+      function openFavoriteLoginPromptModal(options) {
         var modalRef = ensureFavoriteLoginPromptModal();
         if (!modalRef || !modalRef.backdrop) return;
+        // The board asks with its own words (title, body); every other caller gets the usual ones.
+        var words = (options && typeof options.title === 'string') ? options : {};
+        if (modalRef.title) modalRef.title.textContent = words.title || '로그인하기';
+        if (modalRef.body) modalRef.body.textContent = words.body || '로그인하고 더 많은 기능을 만나보세요!';
         modalRef.backdrop.classList.add('show');
         modalRef.backdrop.setAttribute('aria-hidden', 'false');
       }
@@ -22338,6 +22715,7 @@
           if (!btn) return;
           btn.classList.toggle('has-unread-notice', !!hasUnread);
         });
+        if (notif) syncNotifBell();
       }
 
       function acknowledgeVisibleNotices() {
@@ -22546,7 +22924,18 @@
         if (noticeModal && noticeModal.classList.contains('show')) return false;
         if (issueModal && issueModal.classList.contains('show')) return false;
         if (headerEl && headerEl.classList.contains('route-mode')) return false;
+        if (boardCoversScreen()) return false;
         return true;
+      }
+
+      // The first-visit guide points at the search controls. On a phone the board and the inbox
+      // cover them, and a post address that is about to open will (a shared link is how many
+      // first-time visitors arrive), so the guide waits for a later visit.
+      function boardCoversScreen() {
+        if (typeof board === 'undefined' || !board) return false;
+        if (board.pendingLink) return true;
+        if (board.open && board.openMode !== 'pc') return true;
+        return typeof notif !== 'undefined' && !!notif && !!notif.open && isMobile();
       }
 
       function hideOnboardingGuide(markDone) {
@@ -23316,13 +23705,15 @@
       if (noticeOpenBtn) {
         noticeOpenBtn.addEventListener('click', function(e) {
           e.preventDefault();
-          openNoticeModal();
+          if (notifOn()) toggleNotifPanel(noticeOpenBtn);
+          else openNoticeModal();
         });
       }
       if (mobileNoticeOpenBtn) {
         mobileNoticeOpenBtn.addEventListener('click', function(e) {
           e.preventDefault();
-          openNoticeModal();
+          if (notifOn()) toggleNotifPanel(mobileNoticeOpenBtn);
+          else openNoticeModal();
         });
       }
       if (noticeSpotlightCloseBtn) {
@@ -23418,7 +23809,10 @@
       }
       if (accountMenuLogoutBtn) {
         accountMenuLogoutBtn.addEventListener('click', function() {
-          fetch(API_BASE + '/api/auth/logout', { method: 'POST' })
+          // The phone's push registration goes first (it needs the session); it never holds the logout up for long.
+          Promise.race([notifPushForget(), new Promise(function(resolve) { setTimeout(resolve, 1500); })])
+            .catch(function() {})
+            .then(function() { return fetch(API_BASE + '/api/auth/logout', { method: 'POST' }); })
             .finally(function() {
               try {
                 var bridge = getNativeBridge();
@@ -24488,6 +24882,1589 @@
         deselectPlace();
         setMapDimmed(false);
       }
+
+      // ── Board (switch: board): posts and comments beside the map ─────────────────────────
+      // PC: a panel to the right of the map, open on load when board_pc_auto_open is on and
+      // the map keeps enough width. Phone: a full-screen layer opened by the speech-bubble
+      // button. Anyone sees the list; reading a post, writing, comments and likes need a login.
+      var boardPanel = document.getElementById('boardPanel');
+      var board = {
+        open: false, openMode: '', openedByUser: false, autoTried: false,
+        loadedAt: 0, loading: false, error: '', posts: [], nextCursor: null, latestId: 0,
+        detail: null, detailId: 0, detailError: '', replyTo: null, editId: 0,
+        intent: null, busy: false, timeTimer: null, toastTimer: null, sheetItems: null, draftTimer: null,
+        bootList: null, detailReq: 0, pendingLink: null, authKnown: false, rulesWho: ''
+      };
+      var BOARD_LIST_PATH = '/api/board/posts?limit=20';
+      var BOARD_INTENT_KEY = 'sg_board_intent';
+      var BOARD_INTENT_MAX_AGE_MS = 10 * 60 * 1000;
+      var BOARD_PC_MIN_MAP_WIDTH = 640;
+      var BOARD_BOOT_LIST_MAX_AGE_MS = 10000;
+      var BOARD_ICON_HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>';
+      var BOARD_ICON_TALK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>';
+      var BOARD_ICON_LINK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>';
+      var BOARD_RULES_KEY = 'sg_board_rules';
+      var BOARD_RULES = [
+        '욕설, 비방, 차별이나 혐오 표현은 쓰지 않습니다.',
+        '실명, 연락처, 사번 같은 개인정보와 회사의 비공개 정보는 올리지 않습니다.',
+        '광고, 도배, 불법 정보는 올리지 않습니다.',
+        '규칙에 맞지 않는 글은 등록되지 않거나 숨겨지고, 반복되면 글쓰기가 제한될 수 있습니다.',
+        '불편한 글은 신고하거나 그 사용자의 글을 보지 않을 수 있습니다. 신고된 글은 운영자가 확인합니다.'
+      ];
+      var BOARD_ICON_EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+
+      function boardFlags() { return window.__SG_FLAGS || {}; }
+      function boardEnabled() { return !!boardFlags().board && !!boardPanel && !!btnMapBoard; }
+      function boardWriteOn() { return !!boardFlags().board_write; }
+      function boardEl(id) { return document.getElementById(id); }
+      function boardNum(value) { var n = Number(value || 0); return isFinite(n) && n > 0 ? Math.floor(n) : 0; }
+      function boardLsGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+      function boardLsSet(key, value) {
+        try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch (e) {}
+      }
+      function boardEvent(name) { try { if (window.__sgTelemetry) window.__sgTelemetry.event(name); } catch (e) {} }
+      function boardIsLoggedIn() { return !!(authState && authState.logged_in); }
+
+      // "방금 전", "N분 전", "N시간 전", "N일 전", then months and years: never a clock time.
+      function formatBoardAgo(iso, nowMs) {
+        var then = Date.parse(String(iso || ''));
+        if (!isFinite(then)) return '';
+        var sec = Math.max(0, Math.floor(((nowMs || Date.now()) - then) / 1000));
+        if (sec < 60) return '방금 전';
+        var min = Math.floor(sec / 60);
+        if (min < 60) return min + '분 전';
+        var hour = Math.floor(min / 60);
+        if (hour < 24) return hour + '시간 전';
+        var day = Math.floor(hour / 24);
+        if (day < 30) return day + '일 전';
+        if (day < 365) return Math.floor(day / 30) + '달 전';
+        return Math.floor(day / 365) + '년 전';
+      }
+      function refreshBoardTimes() {
+        if (!boardPanel) return;
+        var now = Date.now();
+        Array.prototype.forEach.call(boardPanel.querySelectorAll('[data-board-time]'), function(el) {
+          var text = formatBoardAgo(el.getAttribute('data-board-time'), now);
+          if (text && el.textContent !== text) el.textContent = text;
+        });
+      }
+      function stopBoardTimeTimer() {
+        if (board.timeTimer) { clearInterval(board.timeTimer); board.timeTimer = null; }
+      }
+      function startBoardTimeTimer() {
+        stopBoardTimeTimer();
+        board.timeTimer = setInterval(refreshBoardTimes, 60000);
+      }
+
+      function boardHue(text) {
+        var value = String(text || ''), hue = 0;
+        for (var i = 0; i < value.length; i++) hue = (hue * 31 + value.charCodeAt(i)) % 360;
+        return hue;
+      }
+      function boardByHtml(author, createdAt, options) {
+        var a = author || {}, opts = options || {};
+        var name = String(a.nickname || '');
+        var first = name ? (Array.from ? Array.from(name)[0] : name.charAt(0)) : '';
+        var html = '<div class="board-by">';
+        if (name) {
+          html += '<span class="board-av" style="--board-hue:' + boardHue(a.id || name) + '">' + escapeHtml(first) + '</span>' +
+            '<b>' + escapeHtml(name) + '</b>';
+        }
+        if (a.is_operator) html += '<span class="board-badge">운영자</span>';
+        if (opts.postAuthor) html += '<span class="board-badge gray">글쓴이</span>';
+        html += '<span data-board-time="' + escapeAttr(String(createdAt || '')) + '">' + escapeHtml(formatBoardAgo(createdAt)) + '</span>';
+        if (opts.edited) html += '<span class="board-edited">수정됨</span>';
+        return html + '</div>';
+      }
+      function boardLikeHtml(type, id, liked, count) {
+        return '<button type="button" class="board-like' + (liked ? ' is-liked' : '') + '" data-board-like="' + type +
+          '" data-board-id="' + boardNum(id) + '" aria-pressed="' + (liked ? 'true' : 'false') + '" aria-label="좋아요">' +
+          BOARD_ICON_HEART + '<span>' + boardNum(count) + '</span></button>';
+      }
+      function boardStatsHtml(post) {
+        return '<div class="board-stats">' + boardLikeHtml('post', post.id, !!post.liked_by_me, post.like_count) +
+          '<span class="board-stat" data-board-count="comments">' + BOARD_ICON_TALK + '<span>' + boardNum(post.comment_count) + '</span></span>' +
+          '<span class="board-stat" data-board-count="views">' + BOARD_ICON_EYE + '<span>' + boardNum(post.view_count) + '</span></span></div>';
+      }
+      function boardPostHtml(post) {
+        var id = boardNum(post.id);
+        if (post.pinned) {
+          return '<button type="button" class="board-pin" data-board-post="' + id + '"><span class="board-badge">공지</span>' +
+            '<span class="board-pin-title">' + escapeHtml(post.title || '') + '</span></button>';
+        }
+        return '<article class="board-post" data-board-post="' + id + '" role="button" tabindex="0">' +
+          boardByHtml(post.author, post.created_at, { edited: !!post.edited }) +
+          '<h3 class="board-post-title">' + escapeHtml(post.title || '') + '</h3>' +
+          (post.preview ? '<p class="board-post-preview">' + escapeHtml(post.preview) + '</p>' : '') +
+          boardStatsHtml(post) + '</article>';
+      }
+      function renderBoardList() {
+        var list = boardEl('boardList'), foot = boardEl('boardListFoot');
+        if (!list || !foot) return;
+        list.innerHTML = board.posts.map(boardPostHtml).join('');
+        if (board.loading) {
+          foot.textContent = '불러오는 중...';
+        } else if (board.error) {
+          foot.innerHTML = escapeHtml(board.error) + '<button type="button" class="board-retry" data-board-retry="1">다시 시도</button>';
+        } else if (!board.posts.length) {
+          foot.textContent = boardWriteOn() ? '아직 글이 없습니다. 첫 글을 남겨 보세요.' : '아직 글이 없습니다.';
+        } else {
+          foot.textContent = board.nextCursor ? '' : '마지막 글입니다.';
+        }
+        var write = boardEl('boardWriteBtn'), fab = boardEl('boardFabWrite');
+        if (write) write.hidden = !boardWriteOn();
+        if (fab) fab.hidden = !boardWriteOn();
+      }
+      function boardHasUnread() {
+        return board.latestId > boardNum(boardLsGet('sg_board_seen_id'));
+      }
+      function boardNoteLatest(latestId) {
+        var id = boardNum(latestId);
+        if (id > board.latestId) board.latestId = id;
+        if (board.open && board.latestId > 0) boardLsSet('sg_board_seen_id', String(board.latestId));
+        syncBoardButton();
+      }
+      // On a PC the first page of the list comes inside the first-screen bundle (bootstrap_api),
+      // so opening the panel by itself costs no request. The copy is used once and only while fresh.
+      function boardKeepBootList(data) {
+        var entry = data && data.responses ? data.responses[BOARD_LIST_PATH] : null;
+        if (!entry || Number(entry.status || 200) !== 200 || !entry.body || !Array.isArray(entry.body.posts)) return;
+        board.bootList = { body: entry.body, at: Date.now() };
+      }
+      function boardTakeBootList() {
+        var kept = board.bootList;
+        board.bootList = null;
+        return kept && Date.now() - kept.at < BOARD_BOOT_LIST_MAX_AGE_MS ? kept.body : null;
+      }
+      function loadBoardList(reset) {
+        if (board.loading || (!reset && !board.nextCursor)) return;
+        board.loading = true;
+        board.error = '';
+        renderBoardList();
+        var url = API_BASE + BOARD_LIST_PATH + (reset ? '' : '&cursor=' + encodeURIComponent(board.nextCursor));
+        var bundled = reset ? boardTakeBootList() : null;
+        (bundled ? Promise.resolve({ ok: true, status: 200, data: bundled }) : fetchJson(url))
+          .then(function(result) {
+            if (!result.ok) throw new Error((result.data && result.data.error) || '게시판을 불러오지 못했습니다.');
+            var data = result.data || {};
+            var posts = Array.isArray(data.posts) ? data.posts : [];
+            board.posts = reset ? posts : board.posts.concat(posts);
+            board.nextCursor = data.next_cursor ? String(data.next_cursor) : null;
+            board.loadedAt = Date.now();
+            boardNoteLatest(data.latest_post_id);
+          })
+          .catch(function() {
+            board.error = '게시판을 불러오지 못했습니다.';
+          })
+          .then(function() {
+            board.loading = false;
+            renderBoardList();
+          });
+      }
+
+      function syncBoardButton() {
+        if (!btnMapBoard) return;
+        var enabled = boardEnabled();
+        btnMapBoard.hidden = !enabled;
+        btnMapBoard.classList.toggle('active', enabled && board.open);
+        btnMapBoard.setAttribute('aria-pressed', board.open ? 'true' : 'false');
+        btnMapBoard.title = board.open ? '게시판 닫기' : '게시판';
+        btnMapBoard.setAttribute('aria-label', btnMapBoard.title);
+        var dot = btnMapBoard.querySelector('.btn-map-board-dot');
+        if (dot) dot.hidden = !(enabled && !board.open && boardHasUnread());
+        if (!enabled && board.open) closeBoard({ remember: false });
+      }
+      // On a phone the layer follows the visible viewport, so the comment box stays above the keyboard.
+      function syncBoardViewport() {
+        if (!boardPanel) return;
+        var viewport = window.visualViewport;
+        if (board.open && isMobile() && viewport) {
+          boardPanel.style.height = Math.round(viewport.height) + 'px';
+          boardPanel.style.top = Math.round(viewport.offsetTop) + 'px';
+        } else {
+          boardPanel.style.height = '';
+          boardPanel.style.top = '';
+        }
+      }
+      function showBoardView(name) {
+        var detail = boardEl('boardDetailView'), compose = boardEl('boardComposeView');
+        if (!detail || !compose) return;
+        if (name === 'list') { detail.hidden = true; compose.hidden = true; }
+        else if (name === 'detail') { detail.hidden = false; compose.hidden = true; }
+        else if (name === 'compose') { compose.hidden = false; }
+        if (name === 'list') { board.detailId = 0; board.detailReq += 1; board.replyTo = null; refreshBoardTimes(); }
+      }
+      function openBoard(options) {
+        if (!boardEnabled() || isSharedRouteMapActionSuppressed()) return false;
+        var opts = options || {}, wasOpen = board.open;
+        board.open = true;
+        board.openMode = isMobile() ? 'mobile' : 'pc';
+        if (opts.user) {
+          board.openedByUser = true;
+          if (board.openMode === 'pc') boardLsSet('sg_board_pc_closed', null);
+        }
+        boardPanel.hidden = false;
+        if (board.openMode !== 'pc' && onboardingGuideState.active) hideOnboardingGuide(false);
+        if (!wasOpen) {
+          boardEvent(opts.user ? 'board_open' : 'board_auto_open');
+          if (board.openMode === 'pc') scheduleMainMapRelayout();
+          startBoardTimeTimer();
+        }
+        if (!board.loadedAt || Date.now() - board.loadedAt > 60000) loadBoardList(true);
+        else { renderBoardList(); boardNoteLatest(board.latestId); refreshBoardTimes(); }
+        syncBoardButton();
+        syncBoardViewport();
+        return true;
+      }
+      function closeBoard(options) {
+        if (!board.open) return;
+        var opts = options || {}, wasPc = board.openMode === 'pc';
+        board.open = false;
+        closeBoardSheet();
+        boardPanel.hidden = true;
+        stopBoardTimeTimer();
+        if (wasPc) {
+          // A PC visitor who closed the board keeps it closed on the next visit.
+          if (opts.remember !== false) boardLsSet('sg_board_pc_closed', '1');
+          scheduleMainMapRelayout();
+        } else {
+          showBoardView('list');
+        }
+        syncBoardButton();
+        syncBoardViewport();
+      }
+      function toggleBoard() {
+        if (board.open) closeBoard({ remember: true });
+        else openBoard({ user: true });
+      }
+      // Both panels and the right-hand ad must leave the map at least BOARD_PC_MIN_MAP_WIDTH.
+      function boardPcFits() {
+        var ads = document.getElementById('adsRight');
+        var adsWidth = ads && !ads.hidden ? ads.offsetWidth : 0;
+        var leftWidth = resultsPanel ? resultsPanel.offsetWidth : 320;
+        return window.innerWidth - leftWidth - 320 - adsWidth >= BOARD_PC_MIN_MAP_WIDTH;
+      }
+      function maybeAutoOpenBoard() {
+        if (board.open || board.autoTried || !boardEnabled() || isMobile()) return;
+        if (!boardFlags().board_pc_auto_open) return;
+        board.autoTried = true;
+        if (boardLsGet('sg_board_pc_closed') === '1') return;
+        if (isSharedRouteMapActionSuppressed() || !boardPcFits()) return;
+        openBoard({ user: false });
+      }
+
+      // ── login: the visitor comes back to what they tapped ──
+      function boardSaveIntent(intent) {
+        board.intent = { type: String(intent.type || 'post'), id: boardNum(intent.id), at: Date.now() };
+        if (intent.code) { board.intent.code = String(intent.code); board.intent.c = String(intent.c || ''); }
+        if (boardNum(intent.focus)) board.intent.focus = boardNum(intent.focus);
+        try { sessionStorage.setItem(BOARD_INTENT_KEY, JSON.stringify(board.intent)); } catch (e) {}
+      }
+      function boardClearIntent() {
+        board.intent = null;
+        try { sessionStorage.removeItem(BOARD_INTENT_KEY); } catch (e) {}
+      }
+      function boardReadIntent() {
+        var intent = board.intent;
+        if (!intent) {
+          try { intent = JSON.parse(sessionStorage.getItem(BOARD_INTENT_KEY) || 'null'); } catch (e) { intent = null; }
+        }
+        if (!intent || !(Date.now() - Number(intent.at || 0) < BOARD_INTENT_MAX_AGE_MS)) return null;
+        return intent;
+      }
+      function boardPromptLogin(intent) {
+        boardSaveIntent(intent);
+        boardEvent('board_gate_shown');
+        var title = '5초면 가입하고 함께할 수 있어요';
+        var tail = '가입이 끝나면 보던 글로 돌아옵니다.';
+        if (intent.type === 'post' || intent.type === 'link') { title = '5초면 가입하고 바로 읽을 수 있어요'; tail = '가입이 끝나면 보려던 글이 바로 열립니다.'; }
+        if (intent.type === 'write') { title = '5초면 가입하고 글을 쓸 수 있어요'; tail = '가입이 끝나면 글쓰기 화면이 바로 열립니다.'; }
+        openFavoriteLoginPromptModal({
+          title: title,
+          body: '평소 쓰는 계정으로 로그인하고 닉네임만 정하면 끝납니다. ' + tail
+        });
+      }
+      function boardRequireLogin(intent) {
+        if (boardIsLoggedIn()) return true;
+        boardPromptLogin(intent);
+        return false;
+      }
+      // After a login or sign-up (a page load on the web, in place in the apps) the post the
+      // visitor tapped opens by itself.
+      function boardResumeIntent() {
+        if (!boardEnabled() || !boardIsLoggedIn()) return;
+        var intent = boardReadIntent();
+        boardClearIntent();
+        if (!intent || !openBoard({ user: true })) return;
+        boardEvent('board_login_return');
+        if (intent.type === 'write') openBoardCompose(null);
+        else if (intent.code) openBoardPost(0, { code: intent.code, c: intent.c });
+        else if (intent.id) openBoardPost(intent.id, { focus: intent.focus });
+      }
+      // ── the address of a post or a comment: /b/<code> and /b/<code>?c=<code> (switch: board_links) ──
+      function boardParseLink(pathname, search) {
+        var match = String(pathname || '').match(/^\/b\/([0-9a-z]{6})\/?$/i);
+        if (!match) return null;
+        var comment = '';
+        try { comment = String(new URLSearchParams(search || '').get('c') || ''); } catch (e) {}
+        return { code: match[1].toLowerCase(), c: /^[0-9a-z]{6}$/i.test(comment) ? comment.toLowerCase() : '' };
+      }
+      function parseBoardLinkFromLocation() {
+        return boardParseLink(location.pathname, location.search);
+      }
+      // Waits for both the switches and the login state: a logged-in visitor must not meet the sign-up prompt.
+      function boardOpenPendingLink() {
+        var link = board.pendingLink;
+        if (!link || !board.authKnown || !window.__SG_FLAGS) return;
+        board.pendingLink = null;
+        if (!boardEnabled() || !boardFlags().board_links || !openBoard({ user: true })) return;
+        openBoardPost(0, { code: link.code, c: link.c });
+      }
+      function boardNoteAuth() {
+        board.authKnown = true;
+        boardOpenPendingLink();
+        notifAfterAuth();
+      }
+      function boardShareUrl(post, comment) {
+        return location.origin + '/b/' + String(post.code || '') + (comment ? '?c=' + String(comment.code || '') : '');
+      }
+      function boardCopyLink(url) {
+        copyTextToClipboard(url)
+          .then(function() { boardToast('링크를 복사했습니다.'); })
+          .catch(function() { try { window.prompt('링크를 복사하세요.', url); } catch (e) {} });
+      }
+      // The same path as sharing a route: the Android sheet, then the browser's own, then a copy.
+      function boardShare(text, url) {
+        boardEvent('board_share');
+        if (isAndroidWebViewClient() && shareWithAndroidNativeSheet(text, '')) return;
+        var payload = { text: text };
+        if (navigator.share && typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare(payload))) {
+          navigator.share(payload).catch(function(err) { if (!err || err.name !== 'AbortError') boardCopyLink(url); });
+          return;
+        }
+        boardCopyLink(url);
+      }
+      function boardShareItems(comment) {
+        var post = board.detail && board.detail.post;
+        if (!boardFlags().board_links || !post || !post.code || (comment && !comment.code)) return [];
+        var url = boardShareUrl(post, comment), text = '[셔틀Go] ' + String(post.title || '') + '\n' + url;
+        var items = [];
+        if (isMobile()) items.push({ label: '공유하기', run: function() { boardShare(text, url); } });
+        items.push({ label: '링크 복사', run: function() { boardEvent('board_link_copy'); boardCopyLink(url); } });
+        return items;
+      }
+      // Board addresses in a body become chips with the title of what they point at; the server
+      // sends those titles with the post (``links``). Any other address stays plain text.
+      function boardMergeLinks(links) {
+        if (!board.detail || !Array.isArray(links) || !links.length) return;
+        var known = Array.isArray(board.detail.links) ? board.detail.links : (board.detail.links = []);
+        links.forEach(function(link) {
+          for (var i = 0; i < known.length; i++) if (known[i].url === link.url) { known[i] = link; return; }
+          known.push(link);
+        });
+      }
+      function boardLinkHtml(link, url) {
+        if (!link || link.state !== 'ok') {
+          return '<span class="board-link is-gone">' + BOARD_ICON_LINK + '<span>삭제되었거나 볼 수 없는 글</span></span>';
+        }
+        var label = link.kind === 'comment' ? '댓글: ' + String(link.snippet || link.title || '') : String(link.title || '');
+        return '<a class="board-link" href="' + escapeAttr(url) + '" data-board-link-post="' + boardNum(link.post_id) + '"' +
+          (link.comment_id ? ' data-board-link-comment="' + boardNum(link.comment_id) + '"' : '') + '>' +
+          BOARD_ICON_LINK + '<span>' + escapeHtml(label) + '</span></a>';
+      }
+      function boardBodyHtml(text) {
+        var value = String(text || ''), links = (board.detail && board.detail.links) || [];
+        if (!links.length || !boardFlags().board_links) return escapeHtml(value);
+        var byUrl = {}, urls = [];
+        links.forEach(function(link) {
+          var url = String((link && link.url) || '');
+          if (url && !byUrl[url.toLowerCase()]) { byUrl[url.toLowerCase()] = link; urls.push(url); }
+        });
+        if (!urls.length) return escapeHtml(value);
+        urls.sort(function(a, b) { return b.length - a.length; });   // a comment address before its post address
+        var pattern = new RegExp('(' + urls.map(function(url) {
+          return url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }).join('|') + ')(?![0-9a-z])', 'gi');
+        var html = '', at = 0, match;
+        while ((match = pattern.exec(value))) {
+          html += escapeHtml(value.slice(at, match.index)) + boardLinkHtml(byUrl[match[0].toLowerCase()], match[0]);
+          at = match.index + match[0].length;
+        }
+        return html + escapeHtml(value.slice(at));
+      }
+      function boardFocusComment(commentId) {
+        var el = boardPanel.querySelector('[data-board-comment="' + boardNum(commentId) + '"]');
+        if (!el) { boardToast('댓글이 삭제되었거나 볼 수 없습니다.'); return; }
+        el.classList.add('is-focus');
+        if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+      }
+      // ── rules consent before the first post or comment (switch: board_rules_consent) ──
+      function boardRulesWho() {
+        var user = (authState && authState.user) || {};
+        return String(user.public_user_id || user.id || '');
+      }
+      function boardRememberRules(version) {
+        var who = boardRulesWho();
+        board.rulesWho = who;
+        if (who) boardLsSet(BOARD_RULES_KEY, who + ':' + (boardNum(version) || 1));
+      }
+      function boardForgetRules() {
+        board.rulesWho = '';
+        boardLsSet(BOARD_RULES_KEY, null);
+      }
+      // ``onAgree`` given: asks for consent, then runs it. Without it the sheet only shows the rules.
+      function openBoardRules(onAgree) {
+        var backdrop = boardEl('boardSheetBackdrop'), sheet = boardEl('boardSheet');
+        if (!backdrop || !sheet) return;
+        var asks = typeof onAgree === 'function';
+        board.sheetItems = asks ? [{ run: function() { boardAgreeRules(onAgree); } }] : [];
+        sheet.innerHTML = '<div class="board-rules"><h3>게시판 이용 규칙</h3><ul>' +
+          BOARD_RULES.map(function(line) { return '<li>' + escapeHtml(line) + '</li>'; }).join('') + '</ul></div>' +
+          '<div class="board-rules-actions"><button type="button" data-board-sheet-item="-1">' + (asks ? '취소' : '닫기') + '</button>' +
+          (asks ? '<button type="button" class="primary" data-board-sheet-item="0">동의하고 계속</button>' : '') + '</div>';
+        var toast = boardEl('boardToast');
+        if (toast) toast.classList.remove('show');    // a message still showing would cover the buttons
+        backdrop.hidden = false;
+        if (asks) boardEvent('board_rules_shown');
+      }
+      function boardAgreeRules(next) {
+        boardSend('POST', '/api/board/rules-consent')
+          .then(function(result) {
+            if (result.status === 401) { boardPromptLogin({ type: 'write', id: 0 }); return; }
+            if (!result.ok) { boardToast(boardFailureText(result)); return; }
+            boardRememberRules(result.data && result.data.version);
+            boardEvent('board_rules_agreed');
+            next();
+          })
+          .catch(function() { boardToast('처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'); });
+      }
+      // One read per login on a device; after that the answer is remembered here.
+      function boardEnsureRules(next) {
+        if (!boardFlags().board_rules_consent) { next(); return; }
+        var who = boardRulesWho();
+        if (who && (board.rulesWho === who || String(boardLsGet(BOARD_RULES_KEY) || '').indexOf(who + ':') === 0)) { next(); return; }
+        fetchJson(API_BASE + '/api/board/rules-consent')
+          .then(function(result) {
+            if (result.status === 401) { boardPromptLogin({ type: 'write', id: 0 }); return; }
+            if (result.ok && result.data && result.data.agreed) { boardRememberRules(result.data.version); next(); return; }
+            openBoardRules(next);
+          })
+          .catch(function() { openBoardRules(next); });
+      }
+      // The server is the judge: a remembered answer that it no longer accepts is asked again.
+      function boardRulesRefused(result, retry) {
+        if (!result || result.status !== 403 || !result.data || result.data.code !== 'rules_consent_required') return false;
+        boardForgetRules();
+        openBoardRules(retry);
+        return true;
+      }
+
+      function boardToast(message, actionLabel, onAction) {
+        var toast = boardEl('boardToast');
+        if (!toast) return;
+        clearTimeout(board.toastTimer);
+        toast.innerHTML = '<span>' + escapeHtml(message || '') + '</span>' +
+          (actionLabel ? '<button type="button" data-board-toast-action="1">' + escapeHtml(actionLabel) + '</button>' : '');
+        board.toastAction = typeof onAction === 'function' ? onAction : null;
+        toast.classList.add('show');
+        board.toastTimer = setTimeout(function() {
+          toast.classList.remove('show');
+          board.toastAction = null;
+        }, actionLabel ? 6000 : 3200);
+      }
+      function boardSend(method, path, payload) {
+        var init = { method: method };
+        if (payload !== undefined) {
+          init.headers = { 'Content-Type': simpleJsonContentType() };
+          init.body = JSON.stringify(payload);
+        }
+        return fetchJson(API_BASE + path, init);
+      }
+      function boardFailureText(result) {
+        var data = (result && result.data) || {};
+        if (data.code === 'profanity') {
+          var text = data.match && data.match.text ? String(data.match.text) : '';
+          return '등록할 수 없는 표현이 있습니다' + (text ? ': ' + text : '.');
+        }
+        return String(data.error || '처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+      }
+      // Selects the refused words in the field, so the writer sees what to change.
+      function boardSelectMatch(input, result, lead) {
+        var match = result && result.data && result.data.match;
+        if (!input || !match || typeof input.setSelectionRange !== 'function') return;
+        var start = Number(match.start), end = Number(match.end);
+        if (!isFinite(start) || !isFinite(end) || end <= start) return;
+        try { input.focus(); input.setSelectionRange(start + lead, end + lead); } catch (e) {}
+      }
+      function boardLeadingSpace(value) {
+        var text = String(value || '');
+        return text.length - text.replace(/^\s+/, '').length;
+      }
+
+      // ── post and comments ──
+      function boardFindPost(id) {
+        for (var i = 0; i < board.posts.length; i++) if (boardNum(board.posts[i].id) === id) return board.posts[i];
+        return null;
+      }
+      function boardFindComment(id) {
+        var comments = (board.detail && board.detail.comments) || [];
+        for (var i = 0; i < comments.length; i++) {
+          if (boardNum(comments[i].id) === id) return { comment: comments[i], parent: null };
+          var replies = comments[i].replies || [];
+          for (var j = 0; j < replies.length; j++) {
+            if (boardNum(replies[j].id) === id) return { comment: replies[j], parent: comments[i] };
+          }
+        }
+        return null;
+      }
+      function boardCommentHtml(comment, isReply) {
+        var cls = 'board-comment' + (isReply ? ' is-reply' : '');
+        if (comment.deleted) {
+          return '<div class="' + cls + ' is-deleted"><div class="board-comment-body">삭제된 댓글입니다.</div></div>';
+        }
+        var id = boardNum(comment.id), replies = boardNum(comment.reply_count);
+        return '<div class="' + cls + '" data-board-comment="' + id + '">' +
+          boardByHtml(comment.author, comment.created_at, { postAuthor: !!comment.is_post_author }) +
+          '<div class="board-comment-body">' + boardBodyHtml(comment.body) + '</div>' +
+          '<div class="board-stats">' + boardLikeHtml('comment', id, !!comment.liked_by_me, comment.like_count) +
+          (isReply || !boardWriteOn() ? '' :
+            '<button type="button" class="board-stat" data-board-reply="' + id + '">' + BOARD_ICON_TALK +
+            '<span>' + (replies ? '답글 ' + replies : '답글') + '</span></button>') +
+          '<button type="button" class="board-more" data-board-more="comment" data-board-id="' + id + '" aria-label="더보기">···</button>' +
+          '</div></div>';
+      }
+      function syncBoardCommentForm() {
+        var form = boardEl('boardCommentForm'), input = boardEl('boardCommentInput'), submit = boardEl('boardCommentSubmit');
+        var target = boardEl('boardReplyTarget'), targetText = boardEl('boardReplyTargetText');
+        if (!form || !input || !submit) return;
+        form.hidden = !(board.detail && boardWriteOn());
+        submit.disabled = board.busy || !String(input.value || '').trim();
+        if (target && targetText) {
+          target.hidden = !board.replyTo;
+          targetText.textContent = board.replyTo ? board.replyTo.nickname + '님에게 답글' : '';
+        }
+        input.placeholder = board.replyTo ? '답글을 남겨 보세요' : '댓글을 남겨 보세요';
+        input.style.height = 'auto';
+        input.style.height = Math.min(120, input.scrollHeight) + 'px';
+      }
+      function renderBoardDetail() {
+        var root = boardEl('boardDetail'), more = boardEl('boardDetailMoreBtn');
+        if (!root) return;
+        if (!board.detail) {
+          root.innerHTML = '<div class="board-empty">' + escapeHtml(board.detailError || '불러오는 중...') + '</div>';
+          if (more) more.hidden = true;
+          syncBoardCommentForm();
+          return;
+        }
+        var post = board.detail.post || {}, comments = board.detail.comments || [];
+        var html = '<article class="board-detail-post">' + boardByHtml(post.author, post.created_at, { edited: !!post.edited }) +
+          '<h3 class="board-detail-title">' + escapeHtml(post.title || '') + '</h3>' +
+          '<div class="board-detail-body">' + boardBodyHtml(post.body) + '</div>' + boardStatsHtml(post) + '</article>' +
+          '<div class="board-comments-head">댓글 ' + boardNum(post.comment_count) + '</div>';
+        if (!comments.length) html += '<div class="board-empty small">' + (boardWriteOn() ? '첫 댓글을 남겨 보세요.' : '아직 댓글이 없습니다.') + '</div>';
+        comments.forEach(function(comment) {
+          html += boardCommentHtml(comment, false);
+          (comment.replies || []).forEach(function(reply) { html += boardCommentHtml(reply, true); });
+        });
+        root.innerHTML = html;
+        if (more) more.hidden = false;
+        syncBoardCommentForm();
+      }
+      // The numbers on the list card follow what the detail view just learned.
+      function boardSyncListPost(post) {
+        var item = boardFindPost(boardNum(post.id));
+        if (!item) return;
+        ['title', 'preview', 'edited', 'like_count', 'comment_count', 'view_count', 'liked_by_me'].forEach(function(key) {
+          if (post[key] !== undefined) item[key] = post[key];
+        });
+        renderBoardList();
+      }
+      // By number, or by address (``options.code`` with an optional comment code ``options.c``).
+      // ``options.focus`` is a comment to scroll to and mark for a moment.
+      function openBoardPost(postId, options) {
+        var opts = options || {}, id = boardNum(postId), code = String(opts.code || ''), commentCode = String(opts.c || '');
+        if (!id && !code) return;
+        var intent = code ? { type: 'link', id: 0, code: code, c: commentCode } : { type: 'post', id: id, focus: boardNum(opts.focus) };
+        if (!boardRequireLogin(intent)) return;
+        board.detail = null;
+        board.detailError = '';
+        board.replyTo = null;
+        var input = boardEl('boardCommentInput');
+        if (input) input.value = '';
+        showBoardView('detail');
+        board.detailId = id;
+        var req = ++board.detailReq;
+        renderBoardDetail();
+        boardEvent(code ? 'board_link_open' : 'board_post_open');
+        var path = code
+          ? '/api/board/p/' + encodeURIComponent(code) + (commentCode ? '?c=' + encodeURIComponent(commentCode) : '')
+          : '/api/board/posts/' + id;
+        fetchJson(API_BASE + path)
+          .then(function(result) {
+            if (board.detailReq !== req) return;
+            if (result.status === 401) {
+              showBoardView('list');
+              boardPromptLogin(intent);
+              return;
+            }
+            var focus = 0, focusMissing = false;
+            if (!result.ok) {
+              board.detailError = result.status === 404 ? '삭제되었거나 볼 수 없는 글입니다.' : boardFailureText(result);
+              if (result.status === 404 && id) {
+                board.posts = board.posts.filter(function(item) { return boardNum(item.id) !== id; });
+                renderBoardList();
+              }
+            } else {
+              board.detail = result.data || {};
+              if (board.detail.post) {
+                board.detailId = boardNum(board.detail.post.id);
+                boardSyncListPost(board.detail.post);
+              }
+              focus = boardNum(opts.focus) || boardNum(board.detail.focus_comment_id);
+              focusMissing = !focus && !!commentCode;
+            }
+            renderBoardDetail();
+            if (focus) boardFocusComment(focus);
+            else if (focusMissing) boardToast('댓글이 삭제되었거나 볼 수 없습니다.');
+          })
+          .catch(function() {
+            if (board.detailReq !== req) return;
+            board.detailError = '글을 불러오지 못했습니다.';
+            renderBoardDetail();
+          });
+      }
+      function setBoardReplyTarget(commentId) {
+        var found = boardFindComment(boardNum(commentId));
+        if (!found || found.parent || found.comment.deleted) return;
+        if (!boardRequireLogin({ type: 'comment', id: board.detailId })) return;
+        board.replyTo = { id: boardNum(found.comment.id), nickname: String((found.comment.author || {}).nickname || '') };
+        syncBoardCommentForm();
+        var input = boardEl('boardCommentInput');
+        if (input) input.focus();
+      }
+      function submitBoardComment() {
+        var input = boardEl('boardCommentInput');
+        var post = board.detail && board.detail.post;
+        if (!input || !post || board.busy) return;
+        var raw = String(input.value || ''), body = raw.trim();
+        if (!body || !boardRequireLogin({ type: 'comment', id: post.id })) return;
+        var payload = { body: body };
+        if (board.replyTo) payload.parent_id = board.replyTo.id;
+        board.busy = true;
+        syncBoardCommentForm();
+        boardSend('POST', '/api/board/posts/' + boardNum(post.id) + '/comments', payload)
+          .then(function(result) {
+            if (result.status === 401) { boardPromptLogin({ type: 'comment', id: post.id }); return; }
+            if (boardRulesRefused(result, submitBoardComment)) return;
+            if (!result.ok) {
+              boardToast(boardFailureText(result));
+              boardSelectMatch(input, result, boardLeadingSpace(raw));
+              return;
+            }
+            var comment = result.data.comment;
+            if (!comment || !board.detail || board.detail.post !== post) return;
+            boardMergeLinks(result.data.links);
+            if (comment.parent_id) {
+              var parent = boardFindComment(boardNum(comment.parent_id));
+              if (parent && !parent.parent) {
+                parent.comment.replies = (parent.comment.replies || []).concat([comment]);
+                parent.comment.reply_count = boardNum(parent.comment.reply_count) + 1;
+              }
+            } else {
+              comment.replies = comment.replies || [];
+              board.detail.comments = (board.detail.comments || []).concat([comment]);
+            }
+            post.comment_count = boardNum(result.data.comment_count);
+            input.value = '';
+            board.replyTo = null;
+            boardSyncListPost(post);
+            renderBoardDetail();
+            var added = boardPanel.querySelector('[data-board-comment="' + boardNum(comment.id) + '"]');
+            if (added) {
+              added.classList.add('is-new');
+              if (typeof added.scrollIntoView === 'function') added.scrollIntoView({ block: 'nearest' });
+            }
+          })
+          .catch(function() { boardToast('댓글을 등록하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'); })
+          .then(function() { board.busy = false; syncBoardCommentForm(); });
+      }
+
+      function boardApplyLike(type, id, liked, count) {
+        if (type === 'post') {
+          var item = boardFindPost(id);
+          if (item) { item.liked_by_me = liked; item.like_count = count; }
+          var post = board.detail && board.detail.post;
+          if (post && boardNum(post.id) === id) { post.liked_by_me = liked; post.like_count = count; }
+        } else {
+          var found = boardFindComment(id);
+          if (found) { found.comment.liked_by_me = liked; found.comment.like_count = count; }
+        }
+        Array.prototype.forEach.call(
+          boardPanel.querySelectorAll('[data-board-like="' + type + '"][data-board-id="' + id + '"]'),
+          function(button) {
+            button.classList.toggle('is-liked', liked);
+            button.setAttribute('aria-pressed', liked ? 'true' : 'false');
+            var label = button.querySelector('span');
+            if (label) label.textContent = String(count);
+          }
+        );
+      }
+      function boardToggleLike(button) {
+        var type = button.getAttribute('data-board-like') === 'comment' ? 'comment' : 'post';
+        var id = boardNum(button.getAttribute('data-board-id'));
+        if (!id || button.disabled) return;
+        var postId = type === 'post' ? id : board.detailId;
+        if (!boardRequireLogin({ type: 'like', id: postId })) return;
+        button.disabled = true;
+        boardSend('POST', '/api/board/' + (type === 'post' ? 'posts' : 'comments') + '/' + id + '/like')
+          .then(function(result) {
+            if (result.status === 401) { boardPromptLogin({ type: 'like', id: postId }); return; }
+            if (!result.ok) { boardToast(boardFailureText(result)); return; }
+            boardApplyLike(type, id, !!result.data.liked, boardNum(result.data.like_count));
+          })
+          .catch(function() { boardToast('좋아요를 처리하지 못했습니다.'); })
+          .then(function() { button.disabled = false; });
+      }
+
+      // ── writing ──
+      function boardReadDraft() {
+        try { return JSON.parse(boardLsGet('sg_board_draft') || 'null') || {}; } catch (e) { return {}; }
+      }
+      function boardSaveDraftSoon() {
+        if (board.editId) return;
+        clearTimeout(board.draftTimer);
+        board.draftTimer = setTimeout(function() {
+          var title = boardEl('boardTitleInput'), body = boardEl('boardBodyInput');
+          if (!title || !body) return;
+          if (!title.value && !body.value) boardLsSet('sg_board_draft', null);
+          else boardLsSet('sg_board_draft', JSON.stringify({ title: title.value, body: body.value }));
+        }, 400);
+      }
+      function boardSetComposeError(message, field) {
+        var box = boardEl('boardComposeError'), title = boardEl('boardTitleInput'), body = boardEl('boardBodyInput');
+        if (box) { box.textContent = message || ''; box.hidden = !message; }
+        if (title) title.classList.toggle('is-bad', !!message && field === 'title');
+        if (body) body.classList.toggle('is-bad', !!message && field === 'body');
+      }
+      function syncBoardComposeForm() {
+        var title = boardEl('boardTitleInput'), body = boardEl('boardBodyInput'), submit = boardEl('boardComposeSubmit');
+        var titleCount = boardEl('boardTitleCount'), bodyCount = boardEl('boardBodyCount');
+        if (!title || !body || !submit) return;
+        if (titleCount) titleCount.textContent = title.value.length + ' / 60';
+        if (bodyCount) bodyCount.textContent = body.value.length.toLocaleString('en-US') + ' / 2,000';
+        submit.disabled = board.busy || title.value.trim().length < 2 || !body.value.trim();
+      }
+      function openBoardCompose(editPost) {
+        if (!boardRequireLogin({ type: 'write', id: 0 })) return;
+        if (!boardWriteOn()) { boardToast('지금은 글을 쓸 수 없습니다.'); return; }
+        if (editPost) showBoardCompose(editPost);
+        else boardEnsureRules(function() { showBoardCompose(null); });
+      }
+      function showBoardCompose(editPost) {
+        var title = boardEl('boardTitleInput'), body = boardEl('boardBodyInput'), heading = boardEl('boardComposeTitle'), hint = boardEl('boardComposeHint');
+        if (!title || !body) return;
+        board.editId = editPost ? boardNum(editPost.id) : 0;
+        var draft = editPost ? { title: editPost.title, body: editPost.body } : boardReadDraft();
+        title.value = String(draft.title || '');
+        body.value = String(draft.body || '');
+        if (heading) heading.textContent = editPost ? '글 수정' : '글쓰기';
+        if (hint) {
+          var nickname = String((authState && authState.user && authState.user.nickname) || '');
+          hint.textContent = '욕설이나 비방, 개인정보가 담긴 글은 등록되지 않거나 숨겨질 수 있습니다.' +
+            (nickname ? ' 작성자는 닉네임 \'' + nickname + '\'(으)로 표시됩니다.' : '');
+        }
+        boardSetComposeError('');
+        syncBoardComposeForm();
+        showBoardView('compose');
+        if (!isMobile()) title.focus();
+      }
+      function closeBoardCompose() {
+        var compose = boardEl('boardComposeView');
+        if (compose) compose.hidden = true;
+        board.editId = 0;
+      }
+      function submitBoardCompose() {
+        var title = boardEl('boardTitleInput'), body = boardEl('boardBodyInput');
+        if (!title || !body || board.busy) return;
+        var rawTitle = String(title.value || ''), rawBody = String(body.value || '');
+        var payload = { title: rawTitle.trim(), body: rawBody.trim() };
+        if (payload.title.length < 2 || !payload.body) return;
+        var editId = board.editId;
+        board.busy = true;
+        boardSetComposeError('');
+        syncBoardComposeForm();
+        boardSend(editId ? 'PATCH' : 'POST', '/api/board/posts' + (editId ? '/' + editId : ''), payload)
+          .then(function(result) {
+            if (result.status === 401) { boardPromptLogin({ type: 'write', id: 0 }); return; }
+            if (boardRulesRefused(result, submitBoardCompose)) return;
+            if (!result.ok) {
+              var field = String((result.data && result.data.field) || '');
+              boardSetComposeError(boardFailureText(result), field);
+              if (field === 'title') boardSelectMatch(title, result, boardLeadingSpace(rawTitle));
+              if (field === 'body') boardSelectMatch(body, result, boardLeadingSpace(rawBody));
+              return;
+            }
+            var post = result.data.post || {};
+            if (editId) {
+              if (board.detail && board.detail.post && boardNum(board.detail.post.id) === editId) {
+                Object.keys(post).forEach(function(key) { board.detail.post[key] = post[key]; });
+                boardMergeLinks(result.data.links);
+                renderBoardDetail();
+              }
+              boardSyncListPost(post);
+              boardToast('글을 고쳤습니다.');
+            } else {
+              boardLsSet('sg_board_draft', null);
+              var at = 0;
+              while (at < board.posts.length && board.posts[at].pinned) at += 1;
+              board.posts.splice(at, 0, post);
+              boardNoteLatest(post.id);
+              renderBoardList();
+              var scroll = boardEl('boardListScroll');
+              if (scroll) scroll.scrollTop = 0;
+              boardToast('글을 등록했습니다.');
+            }
+            title.value = '';
+            body.value = '';
+            closeBoardCompose();
+          })
+          .catch(function() { boardSetComposeError('등록하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'); })
+          .then(function() { board.busy = false; syncBoardComposeForm(); });
+      }
+
+      // ── the "···" menu: edit and delete for the writer, report and block for the others ──
+      function closeBoardSheet() {
+        var backdrop = boardEl('boardSheetBackdrop');
+        if (backdrop) backdrop.hidden = true;
+        board.sheetItems = null;
+      }
+      function openBoardSheet(title, items) {
+        var backdrop = boardEl('boardSheetBackdrop'), sheet = boardEl('boardSheet');
+        if (!backdrop || !sheet) return;
+        board.sheetItems = items;
+        var html = title ? '<div class="board-sheet-title">' + escapeHtml(title) + '</div>' : '';
+        items.forEach(function(item, index) {
+          html += '<button type="button" class="board-sheet-item' + (item.danger ? ' danger' : '') + '" data-board-sheet-item="' + index + '">' +
+            escapeHtml(item.label) + '</button>';
+        });
+        html += '<button type="button" class="board-sheet-item cancel" data-board-sheet-item="-1">취소</button>';
+        sheet.innerHTML = html;
+        backdrop.hidden = false;
+      }
+      function boardConfirm(message, label, onYes) {
+        openBoardSheet(message, [{ label: label, danger: true, run: onYes }]);
+      }
+      function boardRunWrite(method, path, payload, onOk) {
+        boardSend(method, path, payload)
+          .then(function(result) {
+            if (result.status === 401) { boardPromptLogin({ type: 'post', id: board.detailId }); return; }
+            if (!result.ok) { boardToast(boardFailureText(result)); return; }
+            onOk(result.data || {});
+          })
+          .catch(function() { boardToast('처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'); });
+      }
+      function boardBlockAuthor(author) {
+        var userId = String((author || {}).id || '');
+        if (!userId) return;
+        boardRunWrite('POST', '/api/board/blocks', { user_id: userId }, function() {
+          showBoardView('list');
+          loadBoardList(true);
+          boardToast('이 사용자의 글과 댓글이 더는 보이지 않습니다.', '되돌리기', function() {
+            boardRunWrite('DELETE', '/api/board/blocks', { user_id: userId }, function() { loadBoardList(true); });
+          });
+        });
+      }
+      function boardOthersMenu(kind, id, author) {
+        var noun = kind === 'post' ? '글' : '댓글';
+        return [
+          { label: '신고하기', run: function() {
+            boardConfirm('이 ' + noun + '을 신고할까요? 운영자가 확인합니다.', '신고', function() {
+              boardRunWrite('POST', '/api/board/reports', { target_type: kind, target_id: id }, function() {
+                boardToast('신고했습니다. 운영자가 확인합니다.');
+              });
+            });
+          } },
+          { label: '이 사용자의 글 보지 않기', run: function() {
+            boardConfirm('이 사용자가 쓴 글과 댓글이 보이지 않게 됩니다.', '보지 않기', function() { boardBlockAuthor(author); });
+          } }
+        ];
+      }
+      function openBoardMore(kind, id) {
+        if (!board.detail) return;
+        var post = board.detail.post || {};
+        if (kind === 'post') {
+          var items = [];
+          if (post.can_edit && boardWriteOn()) items.push({ label: '수정', run: function() { openBoardCompose(post); } });
+          if (post.can_delete) {
+            items.push({ label: '삭제', danger: true, run: function() {
+              boardConfirm('이 글을 삭제할까요? 댓글도 함께 사라집니다.', '삭제', function() {
+                boardRunWrite('DELETE', '/api/board/posts/' + boardNum(post.id), undefined, function() {
+                  board.posts = board.posts.filter(function(item) { return boardNum(item.id) !== boardNum(post.id); });
+                  showBoardView('list');
+                  renderBoardList();
+                  boardToast('글을 삭제했습니다.');
+                });
+              });
+            } });
+          }
+          if (!items.length) items = boardOthersMenu('post', boardNum(post.id), post.author);
+          openBoardSheet('', boardShareItems(null).concat(items));
+          return;
+        }
+        var found = boardFindComment(id);
+        if (!found) return;
+        var comment = found.comment;
+        if (comment.can_delete) {
+          openBoardSheet('', boardShareItems(comment).concat([{ label: '삭제', danger: true, run: function() {
+            boardConfirm('이 댓글을 삭제할까요?', '삭제', function() {
+              boardRunWrite('DELETE', '/api/board/comments/' + id, undefined, function(data) {
+                if (found.parent) {
+                  found.parent.replies = (found.parent.replies || []).filter(function(item) { return item !== comment; });
+                  found.parent.reply_count = Math.max(0, boardNum(found.parent.reply_count) - 1);
+                } else if (data.removed === false) {
+                  comment.deleted = true;
+                } else {
+                  board.detail.comments = (board.detail.comments || []).filter(function(item) { return item !== comment; });
+                }
+                post.comment_count = boardNum(data.comment_count);
+                boardSyncListPost(post);
+                renderBoardDetail();
+              });
+            });
+          } }]));
+          return;
+        }
+        openBoardSheet('', boardShareItems(comment).concat(boardOthersMenu('comment', id, comment.author)));
+      }
+
+      if (boardPanel && btnMapBoard) {
+        btnMapBoard.addEventListener('click', function(event) {
+          event.stopPropagation();
+          toggleBoard();
+        });
+        boardPanel.addEventListener('click', function(event) {
+          var target = event.target;
+          if (!target || typeof target.closest !== 'function') return;
+          var el = target.closest('[data-board-sheet-item]');
+          if (el) {
+            var items = board.sheetItems || [], item = items[Number(el.getAttribute('data-board-sheet-item'))];
+            closeBoardSheet();
+            if (item && typeof item.run === 'function') item.run();
+            return;
+          }
+          if (target.id === 'boardSheetBackdrop') { closeBoardSheet(); return; }
+          if (target.closest('[data-board-toast-action]')) {
+            var action = board.toastAction, toast = boardEl('boardToast');
+            board.toastAction = null;
+            if (toast) toast.classList.remove('show');
+            if (action) action();
+            return;
+          }
+          if ((el = target.closest('[data-board-link-post]'))) {
+            if (event.metaKey || event.ctrlKey || event.shiftKey) return;   // a new tab or window is the visitor's choice
+            event.preventDefault();
+            openBoardPost(el.getAttribute('data-board-link-post'), { focus: el.getAttribute('data-board-link-comment') });
+            return;
+          }
+          if ((el = target.closest('[data-board-like]'))) { boardToggleLike(el); return; }
+          if ((el = target.closest('[data-board-more]'))) { openBoardMore('comment', boardNum(el.getAttribute('data-board-id'))); return; }
+          if ((el = target.closest('[data-board-reply]'))) { setBoardReplyTarget(el.getAttribute('data-board-reply')); return; }
+          if (target.closest('[data-board-retry]')) { loadBoardList(board.posts.length === 0 || !board.nextCursor); return; }
+          if (target.closest('#boardCloseBtn, [data-board-close]')) { closeBoard({ remember: true }); return; }
+          if (target.closest('#boardWriteBtn, #boardFabWrite')) { openBoardCompose(null); return; }
+          if (target.closest('#boardDetailBackBtn')) { showBoardView('list'); return; }
+          if (target.closest('#boardDetailMoreBtn')) { openBoardMore('post', board.detailId); return; }
+          if (target.closest('#boardComposeBackBtn')) { closeBoardCompose(); return; }
+          if (target.closest('#boardComposeSubmit')) { submitBoardCompose(); return; }
+          if (target.closest('#boardReplyCancelBtn')) { board.replyTo = null; syncBoardCommentForm(); return; }
+          if ((el = target.closest('[data-board-post]'))) openBoardPost(el.getAttribute('data-board-post'));
+        });
+        boardPanel.addEventListener('keydown', function(event) {
+          var target = event.target;
+          if (event.key === 'Enter' && target && target.classList && target.classList.contains('board-post')) {
+            event.preventDefault();
+            openBoardPost(target.getAttribute('data-board-post'));
+          }
+        });
+        boardPanel.addEventListener('input', function(event) {
+          var id = event.target && event.target.id;
+          if (id === 'boardCommentInput') syncBoardCommentForm();
+          if (id === 'boardTitleInput' || id === 'boardBodyInput') { syncBoardComposeForm(); boardSaveDraftSoon(); }
+        });
+        var boardCommentFormEl = boardEl('boardCommentForm');
+        if (boardCommentFormEl) {
+          boardCommentFormEl.addEventListener('submit', function(event) {
+            event.preventDefault();
+            submitBoardComment();
+          });
+        }
+        var boardListScrollEl = boardEl('boardListScroll');
+        if (boardListScrollEl) {
+          boardListScrollEl.addEventListener('scroll', function() {
+            if (boardListScrollEl.scrollTop + boardListScrollEl.clientHeight >= boardListScrollEl.scrollHeight - 240) loadBoardList(false);
+          }, { passive: true });
+        }
+        if (window.visualViewport) {
+          window.visualViewport.addEventListener('resize', syncBoardViewport);
+          window.visualViewport.addEventListener('scroll', syncBoardViewport);
+        }
+        window.addEventListener('resize', function() {
+          if (!board.open) return;
+          var mode = isMobile() ? 'mobile' : 'pc';
+          if (mode === board.openMode) return;
+          // A PC panel must not turn into a full-screen layer when the window gets narrow.
+          if (mode === 'mobile') closeBoard({ remember: false });
+          else { board.openMode = 'pc'; syncBoardViewport(); scheduleMainMapRelayout(); }
+        });
+        document.addEventListener('visibilitychange', function() {
+          if (!document.hidden && board.open && board.loadedAt && Date.now() - board.loadedAt > 60000 && !board.detailId) loadBoardList(true);
+        });
+        // The right-hand ad can arrive after the board opened by itself: the map comes first.
+        var boardAdsRight = document.getElementById('adsRight');
+        if (boardAdsRight && typeof MutationObserver === 'function') {
+          new MutationObserver(function() {
+            if (board.open && board.openMode === 'pc' && !board.openedByUser && !boardPcFits()) closeBoard({ remember: false });
+          }).observe(boardAdsRight, { attributes: true, attributeFilter: ['hidden'] });
+        }
+        window.addEventListener('sg:flags', syncBoardButton);
+        if (window.__SG_BOOT && window.__SG_BOOT.promise) {
+          window.__SG_BOOT.promise.then(function(data) {
+            boardKeepBootList(data);
+            if (data && data.board) boardNoteLatest(data.board.latest_post_id);
+            syncBoardButton();
+            maybeAutoOpenBoard();
+            boardResumeIntent();
+            boardOpenPendingLink();
+          });
+        }
+        syncBoardButton();
+      }
+      board.pendingLink = parseBoardLinkFromLocation();
+      if (board.pendingLink) replaceUrlWithHomePath();
+
+      // ── The bell and the inbox (switch: notifications) ───────────────────────────────────
+      // The two header buttons that open the notices turn into a bell. The inbox is a full-screen
+      // layer on a phone and a drop-down on a PC. The unread count rides in the first-screen
+      // bundle; while the page stays open it is asked again only on return to the tab, at most
+      // once in five minutes. With the switch off the buttons open the notices as before.
+      var notifPanel = document.getElementById('notifPanel');
+      var notifBackdrop = document.getElementById('notifBackdrop');
+      var notif = {
+        open: false, view: 'list', items: [], notices: [], nextCursor: null, loading: false, error: '', req: 0,
+        loggedIn: false, unread: 0, countKnown: false, lastCountAt: 0, prefs: null, prefsError: '', anchor: null
+      };
+      var NOTIF_COUNT_MIN_GAP_MS = 5 * 60 * 1000;
+      var NOTIF_ICON_RANK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8"></path><path d="M12 17v4"></path><path d="M7 4h10v5a5 5 0 0 1-10 0z"></path><path d="M17 5h3v2a3 3 0 0 1-3 3"></path><path d="M7 5H4v2a3 3 0 0 0 3 3"></path></svg>';
+      var NOTIF_ICON_WARN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>';
+      var NOTIF_ICON_NOTICE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5v1a2.5 2.5 0 0 0 2.5 2.5H6l1.8 4h2.2L8.6 15H13l5 3V6l-5 3H5.5A2.5 2.5 0 0 0 3 11.5z"></path><path d="M20 9a4 4 0 0 1 0 6"></path></svg>';
+      var NOTIF_RANK_LABELS = [['all', '전체'], ['7d', '최근 7일'], ['30d', '최근 30일']];
+      var NOTIF_PREF_ROWS = [
+        ['comment', '댓글·답글', '내 글에 달린 댓글과 내 댓글에 달린 답글'],
+        ['like', '좋아요', '내 글과 댓글에 눌린 좋아요'],
+        ['rank', '제보 랭킹 순위', '도착 제보 랭킹 1–3위에 들거나 그 안에서 순위가 올랐을 때'],
+        ['notice', '공지', '새 공지를 알림함에도 보여 줍니다. 꺼도 메뉴의 공지에서 볼 수 있습니다.']
+      ];
+
+      function notifOn() { return !!boardFlags().notifications && !!notifPanel; }
+      function notifEl(id) { return document.getElementById(id); }
+      function notifNoticeUnread() {
+        return !!((noticeOpenBtn && noticeOpenBtn.classList.contains('has-unread-notice')) ||
+          (mobileNoticeOpenBtn && mobileNoticeOpenBtn.classList.contains('has-unread-notice')));
+      }
+      function syncNotifBell() {
+        var on = notifOn();
+        [noticeOpenBtn, mobileNoticeOpenBtn].forEach(function(btn) {
+          if (!btn) return;
+          btn.classList.toggle('is-bell', on);
+          btn.classList.toggle('has-unread-notif', on && notif.unread > 0);
+          btn.title = on ? '알림' : '공지';
+          btn.setAttribute('aria-label', btn.title);
+        });
+        // The route screen's header has the menu button only, so the dot sits there and in the menu.
+        var anyDot = on && (notif.unread > 0 || notifNoticeUnread());
+        if (routeProfileMenuTrigger) routeProfileMenuTrigger.classList.toggle('has-notif-dot', anyDot);
+        var menuNotif = notifEl('accountMenuNotifBtn'), menuNotice = notifEl('accountMenuNoticeBtn'), menuDot = notifEl('accountMenuNotifDot');
+        if (menuNotif) menuNotif.hidden = !on;
+        if (menuNotice) menuNotice.hidden = !on;
+        if (menuDot) menuDot.hidden = !anyDot;
+        if (!on && notif.open) closeNotifPanel();
+      }
+      function setNotifUnread(count) {
+        notif.unread = boardNum(count);
+        notif.countKnown = true;
+        notif.lastCountAt = Date.now();
+        syncNotifBell();
+      }
+      function refreshNotifCount(force) {
+        if (!notifOn() || !boardIsLoggedIn()) return;
+        if (!force && Date.now() - notif.lastCountAt < NOTIF_COUNT_MIN_GAP_MS) return;
+        notif.lastCountAt = Date.now();
+        fetchJson(API_BASE + '/api/notifications/unread')
+          .then(function(result) { if (result.ok && result.data) setNotifUnread(result.data.unread); })
+          .catch(function() {});
+      }
+      // A login in place (the apps) has no first-screen bundle of its own: the count is asked once.
+      function notifAfterAuth() {
+        if (!boardIsLoggedIn()) {
+          notif.unread = 0;
+          notif.countKnown = false;
+          notif.prefs = null;
+          syncNotifBell();
+          return;
+        }
+        var boot = window.__SG_BOOT && window.__SG_BOOT.promise;
+        (boot || Promise.resolve()).then(function() { if (!notif.countKnown) refreshNotifCount(true); });
+        notifPushRegister();
+      }
+
+      function notifVisibleBell() {
+        if (isVisibleNoticeButton(mobileNoticeOpenBtn)) return mobileNoticeOpenBtn;
+        if (isVisibleNoticeButton(noticeOpenBtn)) return noticeOpenBtn;
+        return null;
+      }
+      function positionNotifPanel() {
+        if (!notifPanel) return;
+        var anchor = notif.anchor;
+        if (isMobile() || !anchor || !anchor.getClientRects || !anchor.getClientRects().length) {
+          notifPanel.style.top = '';
+          notifPanel.style.right = '';
+          return;
+        }
+        var rect = anchor.getBoundingClientRect();
+        notifPanel.style.top = Math.round(rect.bottom + 8) + 'px';
+        notifPanel.style.right = Math.max(12, Math.round(window.innerWidth - rect.right)) + 'px';
+      }
+      function showNotifView(name) {
+        notif.view = name === 'settings' ? 'settings' : 'list';
+        var list = notifEl('notifListView'), settings = notifEl('notifSettingsView');
+        if (list) list.hidden = notif.view !== 'list';
+        if (settings) settings.hidden = notif.view !== 'settings';
+      }
+      function openNotifPanel(anchor) {
+        if (!notifOn()) return;
+        closeAccountMenu();
+        notif.open = true;
+        notif.anchor = anchor || notifVisibleBell();
+        showNotifView('list');
+        notifPanel.hidden = false;
+        if (notifBackdrop) notifBackdrop.hidden = false;
+        positionNotifPanel();
+        boardEvent('notif_open');
+        loadNotifList(true);
+      }
+      function closeNotifPanel() {
+        if (!notif.open) return;
+        notif.open = false;
+        notif.req += 1;
+        notif.loading = false;
+        notifPanel.hidden = true;
+        if (notifBackdrop) notifBackdrop.hidden = true;
+      }
+      function toggleNotifPanel(anchor) {
+        if (notif.open) closeNotifPanel();
+        else openNotifPanel(anchor);
+      }
+
+      function notifSeen(payload) {
+        return boardSend('POST', '/api/notifications/seen', payload).catch(function() { return null; });
+      }
+      // Opening the inbox clears the red dot: the server notes the time (only when something new
+      // came) and unseen notices are acknowledged the way the notice window does it.
+      function notifMarkSeen() {
+        if (notifNoticeUnread() || noticeSpotlightState.unseenCount > 0) acknowledgeVisibleNotices();
+        if (!notif.loggedIn) return;
+        var hasNew = notif.items.some(function(item) { return !!item.new; });
+        if (hasNew || notif.unread > 0) notifSeen({});
+        setNotifUnread(0);
+      }
+      function loadNotifList(reset) {
+        if (notif.loading || (!reset && !notif.nextCursor)) return;
+        notif.loading = true;
+        notif.error = '';
+        if (reset) { notif.items = []; notif.notices = []; notif.nextCursor = null; }
+        renderNotifList();
+        var req = ++notif.req;
+        fetchJson(API_BASE + '/api/notifications' + (reset ? '' : '?cursor=' + encodeURIComponent(notif.nextCursor)))
+          .then(function(result) {
+            if (notif.req !== req) return;
+            if (!result.ok) throw new Error('notifications_failed');
+            var data = result.data || {}, items = Array.isArray(data.items) ? data.items : [];
+            notif.loggedIn = !!data.logged_in;
+            notif.items = reset ? items : notif.items.concat(items);
+            notif.nextCursor = data.next_cursor ? String(data.next_cursor) : null;
+            if (data.notices && Array.isArray(data.notices.items)) notif.notices = data.notices.items;
+            if (reset) notifMarkSeen();
+          })
+          .catch(function() { if (notif.req === req) notif.error = '알림을 불러오지 못했습니다.'; })
+          .then(function() {
+            if (notif.req !== req) return;
+            notif.loading = false;
+            renderNotifList();
+          });
+      }
+
+      function notifTime(value) {
+        var time = Date.parse(String(value || ''));
+        return isFinite(time) ? time : 0;
+      }
+      // Activity lines and notices in one list, newest first. A notice older than the lines
+      // loaded so far waits for the page it belongs to.
+      function notifEntries() {
+        var entries = notif.items.map(function(item) { return { at: notifTime(item.at), item: item }; });
+        var oldest = notif.items.length ? notifTime(notif.items[notif.items.length - 1].at) : 0;
+        notif.notices.forEach(function(notice, index) {
+          var at = notifTime(notice.at);
+          if (notif.nextCursor && at < oldest) return;
+          entries.push({ at: at, notice: notice, index: index });
+        });
+        entries.sort(function(a, b) { return b.at - a.at; });
+        return entries;
+      }
+      function notifWhoHtml(item) {
+        var count = Math.max(1, boardNum(item.count)), name = String(item.actor || '');
+        if (!name) return count > 1 ? '<b>' + count + '명</b>이' : '누군가';
+        return '<b>' + escapeHtml(name) + '</b>님' + (count > 1 ? ' 외 ' + (count - 1) + '명' : '') + '이';
+      }
+      function notifUntilText(value) {
+        var time = notifTime(value);
+        if (!time) return '';
+        var date = new Date(time), minute = date.getMinutes();
+        return (date.getMonth() + 1) + '월 ' + date.getDate() + '일 ' + date.getHours() + '시' + (minute ? ' ' + minute + '분' : '');
+      }
+      // { ico, icon, text (HTML), sub (plain), gone }
+      function notifLineParts(item) {
+        var kind = String(item.kind || ''), gone = item.post === null;
+        var title = String((item.post && item.post.title) || ''), snippet = String(item.snippet || '');
+        var goneText = '삭제되었거나 볼 수 없는 글입니다.';
+        if (kind === 'comment') return { ico: '', icon: BOARD_ICON_TALK, text: notifWhoHtml(item) + ' 내 글에 댓글을 남겼습니다.', sub: gone ? goneText : (snippet || title), gone: gone };
+        if (kind === 'reply') return { ico: '', icon: BOARD_ICON_TALK, text: notifWhoHtml(item) + ' 내 댓글에 답글을 남겼습니다.', sub: gone ? goneText : (snippet || title), gone: gone };
+        if (kind === 'post_like') return { ico: 'like', icon: BOARD_ICON_HEART, text: notifWhoHtml(item) + ' 내 글을 좋아합니다.', sub: gone ? goneText : title, gone: gone };
+        if (kind === 'comment_like') return { ico: 'like', icon: BOARD_ICON_HEART, text: notifWhoHtml(item) + ' 내 댓글을 좋아합니다.', sub: gone ? goneText : (snippet || title), gone: gone };
+        if (kind === 'rank') {
+          var ranks = item.ranks || {}, parts = [];
+          NOTIF_RANK_LABELS.forEach(function(pair) {
+            if (boardNum(ranks[pair[0]])) parts.push('<b>' + pair[1] + ' ' + boardNum(ranks[pair[0]]) + '위</b>');
+          });
+          return { ico: 'rank', icon: NOTIF_ICON_RANK, text: '도착 제보 랭킹 ' + (parts.join(', ') || '순위') + '에 올랐습니다.', sub: '랭킹 보기', gone: false };
+        }
+        if (kind === 'moderation') {
+          if (item.action === 'banned') {
+            var until = notifUntilText(item.until);
+            return { ico: 'warn', icon: NOTIF_ICON_WARN, text: '게시판 글쓰기가 제한되었습니다.', sub: until ? until + '까지 글과 댓글을 쓸 수 없습니다.' : '이용 규칙 보기', gone: false };
+          }
+          return { ico: 'warn', icon: NOTIF_ICON_WARN, text: '내 ' + (item.target === 'comment' ? '댓글이' : '글이') + ' 숨겨졌습니다.', sub: '이용 규칙 보기', gone: false };
+        }
+        return { ico: 'notice', icon: NOTIF_ICON_NOTICE, text: '새 소식이 있습니다.', sub: '', gone: false };
+      }
+      function notifLineHtml(entry, now) {
+        var parts, unread, attr;
+        if (entry.notice) {
+          parts = { ico: 'notice', icon: NOTIF_ICON_NOTICE, text: '<b>공지</b> ' + escapeHtml(String(entry.notice.title || '')), sub: '', gone: false };
+          unread = !!entry.notice.new;
+          attr = 'data-notif-notice="' + entry.index + '"';
+        } else {
+          parts = notifLineParts(entry.item);
+          unread = !entry.item.read;
+          attr = 'data-notif-id="' + boardNum(entry.item.id) + '"';
+        }
+        var at = entry.notice ? entry.notice.at : entry.item.at;
+        return '<button type="button" class="notif-line' + (unread ? ' is-unread' : '') + '" ' + attr + '>' +
+          '<span class="notif-ico' + (parts.ico ? ' ' + parts.ico : '') + '">' + parts.icon + '</span>' +
+          '<span class="notif-main"><span class="notif-text">' + parts.text + '</span>' +
+          (parts.sub ? '<span class="notif-sub' + (parts.gone ? ' gone' : '') + '">' + escapeHtml(parts.sub) + '</span>' : '') +
+          '<span class="notif-time">' + escapeHtml(formatBoardAgo(at, now)) + '</span></span>' +
+          (unread ? '<span class="notif-dot" aria-label="읽지 않음"></span>' : '') + '</button>';
+      }
+      function renderNotifList() {
+        var list = notifEl('notifList'), foot = notifEl('notifFoot');
+        if (!list || !foot) return;
+        var entries = notifEntries(), now = Date.now();
+        var html = notifPushHintHtml() + entries.map(function(entry) { return notifLineHtml(entry, now); }).join('');
+        if (!notif.loading && !notif.error && !notif.loggedIn) {
+          html += '<div class="notif-login">로그인하면 내 글에 달린 댓글과 좋아요, 제보 랭킹 소식을 여기에서 받을 수 있습니다.' +
+            '<button type="button" data-notif-login="1">로그인</button></div>';
+        }
+        list.innerHTML = html;
+        if (notif.loading) foot.textContent = '불러오는 중...';
+        else if (notif.error) foot.innerHTML = escapeHtml(notif.error) + '<button type="button" class="notif-retry" data-notif-retry="1">다시 시도</button>';
+        else if (!entries.length && notif.loggedIn) foot.textContent = '아직 알림이 없습니다.';
+        else foot.textContent = '';
+        var readAll = notifEl('notifReadAllBtn'), settings = notifEl('notifSettingsBtn');
+        if (readAll) readAll.hidden = !(notif.loggedIn && notif.items.some(function(item) { return !item.read; }));
+        if (settings) settings.hidden = !notif.loggedIn;
+      }
+      function notifFindItem(id) {
+        for (var i = 0; i < notif.items.length; i++) if (boardNum(notif.items[i].id) === id) return notif.items[i];
+        return null;
+      }
+      // A line is read once it is tapped; then it leads to what it is about.
+      function notifOpenItem(id) {
+        var item = notifFindItem(boardNum(id));
+        if (!item) return;
+        if (!item.read) {
+          item.read = true;
+          notifSeen({ read_ids: [boardNum(item.id)] });
+          renderNotifList();
+        }
+        var kind = String(item.kind || '');
+        boardEvent('notif_line_open');
+        if (kind === 'rank') {
+          var windowKey = 'all', ranks = item.ranks || {};
+          for (var i = NOTIF_RANK_LABELS.length - 1; i >= 0; i--) if (boardNum(ranks[NOTIF_RANK_LABELS[i][0]])) windowKey = NOTIF_RANK_LABELS[i][0];
+          closeNotifPanel();
+          openLeaderboardModal(windowKey);
+          return;
+        }
+        if (kind === 'moderation') {
+          if (!boardEnabled()) return;
+          closeNotifPanel();
+          if (openBoard({ user: true })) openBoardRules(null);
+          return;
+        }
+        if (!item.post || !boardEnabled()) return;     // the line already says the post is gone
+        closeNotifPanel();
+        if (openBoard({ user: true })) openBoardPost(item.post.id, { focus: kind === 'post_like' ? 0 : item.comment_id });
+      }
+      function notifOpenNotice(index) {
+        var notice = notif.notices[Number(index)];
+        if (!notice) return;
+        notice.new = false;
+        closeNotifPanel();
+        openNoticeModal();
+        if (notice.id) openNoticeDetail(String(notice.id));
+      }
+      function notifReadAll() {
+        notif.items.forEach(function(item) { item.read = true; });
+        notifSeen({ read_all: true });
+        renderNotifList();
+      }
+
+      function renderNotifSettings() {
+        var root = notifEl('notifSettings');
+        if (!root) return;
+        if (!notif.prefs) {
+          root.innerHTML = '<div class="notif-foot">' + escapeHtml(notif.prefsError || '불러오는 중...') + '</div>';
+          return;
+        }
+        var inbox = notif.prefs.inbox || {};
+        root.innerHTML = NOTIF_PREF_ROWS.map(function(row) {
+          return '<label class="notif-pref"><span class="notif-pref-text"><b>' + escapeHtml(row[1]) + '</b><span>' + escapeHtml(row[2]) + '</span></span>' +
+            '<span class="notif-switch"><input type="checkbox" data-notif-pref="' + row[0] + '"' + (inbox[row[0]] !== false ? ' checked' : '') + ' /><i></i></span></label>';
+        }).join('') + '<div class="notif-pref-note">끈 항목은 알림함에 쌓이지 않습니다. 이미 받은 알림은 그대로 남습니다.</div>' + notifPushSettingsHtml();
+      }
+      function openNotifSettings() {
+        showNotifView('settings');
+        renderNotifSettings();
+        fetchJson(API_BASE + '/api/notifications/prefs')
+          .then(function(result) {
+            if (!result.ok || !result.data || !result.data.prefs) throw new Error('prefs_failed');
+            notif.prefs = result.data.prefs;
+            notif.prefsError = '';
+          })
+          .catch(function() { if (!notif.prefs) notif.prefsError = '설정을 불러오지 못했습니다.'; })
+          .then(renderNotifSettings);
+      }
+      function notifSetPref(input) {
+        var key = String(input.getAttribute('data-notif-pref') || ''), pushKey = String(input.getAttribute('data-notif-push') || '');
+        var value = !!input.checked, patch = {}, body = {};
+        if (!notif.prefs) return;
+        if (key) { patch[key] = value; body.inbox = patch; }
+        else if (pushKey) { patch[pushKey] = value; body.push = patch; }
+        else if (input.hasAttribute('data-notif-quiet')) body.quiet = value;
+        else return;
+        boardSend('POST', '/api/notifications/prefs', body)
+          .then(function(result) {
+            if (!result.ok || !result.data || !result.data.prefs) throw new Error('prefs_failed');
+            notif.prefs = result.data.prefs;
+          })
+          .catch(function() { input.checked = !value; });
+      }
+
+      // ── Phone push (switch: notifications_push; only in an app that has the push bridge) ──
+      // The app tells the page the phone's push state and token; the page ties the token to the
+      // logged-in account. A tapped notification (or a board address opened by the app) arrives
+      // through onOpen and is shown in place.
+      var notifPush = { state: null, started: false, sentKey: '' };
+      var NOTIF_PUSH_REG_KEY = 'sg_push_reg', NOTIF_PUSH_HINT_KEY = 'sg_push_hint';
+      var NOTIF_PUSH_ROWS = [
+        ['comment', '댓글·답글', '달리면 바로 알려 드립니다. 이어지는 댓글은 10분씩 모아 보냅니다.'],
+        ['like', '좋아요', '1·10·50·100번째 좋아요에만 보냅니다.'],
+        ['rank', '제보 랭킹 순위', '순위가 오른 날 한 번 보냅니다.']
+      ];
+      function notifPushBridge() { return hasNativeBridgeMethod('pushBridgeReady') ? getNativeBridge() : null; }
+      function notifPushOn() { return notifOn() && !!boardFlags().notifications_push && !!notifPushBridge(); }
+      function notifPushState() { return notifPushOn() && notifPush.state && notifPush.state.supported ? notifPush.state : null; }
+      function notifPushCall(method) {
+        try {
+          var bridge = notifPushBridge();
+          if (bridge && typeof bridge[method] === 'function') bridge[method]();
+        } catch (e) {}
+      }
+      // Tells the app the page is listening, once per page load; the app answers with the state and a waiting tap.
+      function notifPushStart() {
+        if (notifPush.started || !window.__SG_FLAGS || !notifPushBridge()) return;
+        if (!notifPushOn() && !(boardEnabled() && boardFlags().board_links)) return;
+        notifPush.started = true;
+        notifPushCall('pushBridgeReady');
+      }
+      // Once a day, and whenever the token or the account changes.
+      function notifPushRegister() {
+        var state = notifPushState(), user = String((authState && authState.user && authState.user.id) || '');
+        if (!state || !user || !boardIsLoggedIn() || state.permission !== 'granted' || !state.token) return;
+        var key = user + '|' + state.token, stamp = key + '|' + new Date().toISOString().slice(0, 10);
+        if (notifPush.sentKey === key) return;
+        notifPush.sentKey = key;
+        try { if (localStorage.getItem(NOTIF_PUSH_REG_KEY) === stamp) return; } catch (e) {}
+        var app = getAppContext();
+        boardSend('POST', '/api/push/devices', {
+          token: state.token, platform: state.platform || String(app.platform || ''),
+          app_build: boardNum(app.appBuild), app_version: String(app.appVersion || '')
+        }).then(function(result) {
+          if (!result.ok) throw new Error('register_failed');
+          try { localStorage.setItem(NOTIF_PUSH_REG_KEY, stamp); } catch (e) {}
+        }).catch(function() { if (notifPush.sentKey === key) notifPush.sentKey = ''; });
+      }
+      // Before a logout: this phone stops receiving the account's pushes.
+      function notifPushForget() {
+        var state = notifPush.state, token = state && state.token;
+        notifPush.sentKey = '';
+        try { localStorage.removeItem(NOTIF_PUSH_REG_KEY); } catch (e) {}
+        if (!token || !notifPushOn() || !boardIsLoggedIn()) return Promise.resolve();
+        return boardSend('POST', '/api/push/devices/remove', { token: token }).catch(function() {});
+      }
+      function notifPushOnState(state) {
+        if (typeof state === 'string') { try { state = JSON.parse(state); } catch (e) { state = null; } }
+        if (!state || typeof state !== 'object') return;
+        notifPush.state = {
+          supported: !!state.supported, permission: String(state.permission || 'prompt'),
+          token: String(state.token || ''), platform: String(state.platform || '')
+        };
+        notifPushRegister();
+        if (notif.open) { if (notif.view === 'settings') renderNotifSettings(); else renderNotifList(); }
+      }
+      // A tapped notification or a board address handed over by the app.
+      function notifPushOnOpen(detail) {
+        if (typeof detail === 'string') { try { detail = JSON.parse(detail); } catch (e) { detail = null; } }
+        var kind = String((detail && detail.kind) || ''), path = String((detail && detail.path) || '');
+        var boot = window.__SG_BOOT && window.__SG_BOOT.promise;
+        (boot || Promise.resolve()).then(function() {
+          if (kind !== 'link') refreshNotifCount(true);
+          var cut = path.indexOf('?'), link = boardParseLink(cut < 0 ? path : path.slice(0, cut), cut < 0 ? '' : path.slice(cut));
+          if (link) {
+            if (notif.open) closeNotifPanel();
+            board.pendingLink = link;
+            boardOpenPendingLink();
+          } else if (kind === 'rank') {
+            if (notif.open) closeNotifPanel();
+            openLeaderboardModal('all');
+          } else if (kind === 'inbox' && notifOn() && !notif.open) {
+            openNotifPanel(null);
+          }
+        });
+      }
+      function notifPushOnMessage() {
+        refreshNotifCount(true);
+        if (notif.open && notif.view === 'list') loadNotifList(true);
+      }
+      function notifPushHintHtml() {
+        var state = notifPushState(), closed = false;
+        if (!state || state.permission !== 'prompt' || !notif.loggedIn) return '';
+        try { closed = localStorage.getItem(NOTIF_PUSH_HINT_KEY) === '1'; } catch (e) {}
+        if (closed) return '';
+        return '<div class="notif-push-ask is-hint">댓글이 달리면 폰으로 바로 알려 드릴까요?<span class="notif-push-actions">' +
+          '<button type="button" data-notif-push-ask="1">폰 알림 켜기</button><button type="button" class="plain" data-notif-push-later="1">나중에</button></span></div>';
+      }
+      function notifPushSettingsHtml() {
+        var state = notifPushState();
+        if (!state || !notif.prefs) return '';
+        var head = '<div class="notif-pref-head">폰 알림</div>';
+        if (state.permission === 'denied') {
+          return head + '<div class="notif-push-ask">폰 설정에서 셔틀Go 알림이 꺼져 있습니다.<span class="notif-push-actions">' +
+            '<button type="button" data-notif-push-settings="1">설정 열기</button></span></div>';
+        }
+        if (state.permission !== 'granted') {
+          return head + '<div class="notif-push-ask">댓글이 달리면 폰으로 바로 알려 드립니다.<span class="notif-push-actions">' +
+            '<button type="button" data-notif-push-ask="1">폰 알림 켜기</button></span></div>';
+        }
+        var push = notif.prefs.push || {};
+        var row = function(attr, on, title, text) {
+          return '<label class="notif-pref"><span class="notif-pref-text"><b>' + escapeHtml(title) + '</b><span>' + escapeHtml(text) + '</span></span>' +
+            '<span class="notif-switch"><input type="checkbox" ' + attr + (on ? ' checked' : '') + ' /><i></i></span></label>';
+        };
+        return head + NOTIF_PUSH_ROWS.map(function(item) {
+          return row('data-notif-push="' + item[0] + '"', push[item[0]] === true, item[1], item[2]);
+        }).join('') + row('data-notif-quiet="1"', notif.prefs.quiet !== false, '밤에는 보내지 않기', '밤 10시부터 아침 6시 사이의 알림은 아침 6시에 보냅니다.') +
+          '<div class="notif-pref-note">폰 알림은 5분에 한 번, 하루 20건까지 보냅니다. 그보다 많은 알림은 알림함에서 볼 수 있습니다.</div>';
+      }
+
+      if (notifPanel) {
+        notifPanel.addEventListener('click', function(event) {
+          var target = event.target;
+          if (!target || typeof target.closest !== 'function') return;
+          var el;
+          if ((el = target.closest('[data-notif-id]'))) { notifOpenItem(el.getAttribute('data-notif-id')); return; }
+          if ((el = target.closest('[data-notif-notice]'))) { notifOpenNotice(el.getAttribute('data-notif-notice')); return; }
+          if (target.closest('[data-notif-login]')) {
+            closeNotifPanel();
+            openFavoriteLoginPromptModal({
+              title: '5초면 가입하고 알림을 받을 수 있어요',
+              body: '평소 쓰는 계정으로 로그인하고 닉네임만 정하면 끝납니다.'
+            });
+            return;
+          }
+          if (target.closest('[data-notif-retry]')) { loadNotifList(notif.items.length === 0); return; }
+          if (target.closest('[data-notif-push-ask]')) { notifPushCall('requestPushPermission'); return; }
+          if (target.closest('[data-notif-push-settings]')) { notifPushCall('openPushSettings'); return; }
+          if (target.closest('[data-notif-push-later]')) {
+            try { localStorage.setItem(NOTIF_PUSH_HINT_KEY, '1'); } catch (e) {}
+            renderNotifList();
+            return;
+          }
+          if (target.closest('#notifCloseBtn')) { closeNotifPanel(); return; }
+          if (target.closest('#notifReadAllBtn')) { notifReadAll(); return; }
+          if (target.closest('#notifSettingsBtn')) { openNotifSettings(); return; }
+          if (target.closest('#notifSettingsBackBtn')) showNotifView('list');
+        });
+        notifPanel.addEventListener('change', function(event) {
+          var input = event.target;
+          if (input && input.getAttribute && (input.getAttribute('data-notif-pref') || input.getAttribute('data-notif-push') ||
+              input.hasAttribute('data-notif-quiet'))) notifSetPref(input);
+        });
+        if (notifBackdrop) notifBackdrop.addEventListener('click', closeNotifPanel);
+        var notifScrollEl = notifEl('notifScroll');
+        if (notifScrollEl) {
+          notifScrollEl.addEventListener('scroll', function() {
+            if (notifScrollEl.scrollTop + notifScrollEl.clientHeight >= notifScrollEl.scrollHeight - 200) loadNotifList(false);
+          }, { passive: true });
+        }
+        var notifMenuBtn = notifEl('accountMenuNotifBtn'), notifNoticeMenuBtn = notifEl('accountMenuNoticeBtn');
+        if (notifMenuBtn) notifMenuBtn.addEventListener('click', function() { closeAccountMenu(); openNotifPanel(null); });
+        if (notifNoticeMenuBtn) notifNoticeMenuBtn.addEventListener('click', function() { closeAccountMenu(); openNoticeModal(); });
+        document.addEventListener('keydown', function(event) {
+          if (event.key === 'Escape' && notif.open) closeNotifPanel();
+        });
+        window.addEventListener('resize', function() { if (notif.open) positionNotifPanel(); });
+        document.addEventListener('visibilitychange', function() {
+          if (!document.hidden) refreshNotifCount(false);
+        });
+        window.addEventListener('sg:flags', syncNotifBell);
+        window.ShuttleGoNativePush = { onState: notifPushOnState, onOpen: notifPushOnOpen, onMessage: notifPushOnMessage };
+        window.addEventListener('sg:flags', notifPushStart);
+        if (window.__SG_BOOT && window.__SG_BOOT.promise) {
+          window.__SG_BOOT.promise.then(function(data) {
+            if (data && data.notifications) setNotifUnread(data.notifications.unread);
+            syncNotifBell();
+            notifPushStart();
+          });
+        }
+        syncNotifBell();
+        notifPushStart();
+        // A page restored from the back/forward cache does not run again: the app is told once more.
+        window.addEventListener('pageshow', function(event) {
+          if (event && event.persisted) { notifPush.started = false; notifPushStart(); }
+        });
+      }
+
 
       // ── Overlays during a zoom (switch: zoom_live_overlays) ──────────────────────────────
       // While it zooms, the map SDK hides its overlay layer (display: none): pins, labels,
@@ -43099,6 +45076,8 @@
           return style.display !== 'none' && style.visibility !== 'hidden' && el.getClientRects().length > 0;
         }
         var LAYERS = [
+          ['notifSettingsBackBtn'], ['notifCloseBtn'],
+          [null, 'boardSheetBackdrop'], ['boardComposeBackBtn'], ['boardDetailBackBtn'], ['boardCloseBtn'],
           ['issueDetailBackBtn'], ['noticeDetailBackBtn'],
           ['arrivalReportConfirmCloseBtn', 'arrivalReportConfirmBackdrop'],
           ['arrivalReportScheduleCloseBtn', 'arrivalReportScheduleBackdrop'],
