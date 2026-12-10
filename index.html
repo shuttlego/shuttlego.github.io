@@ -1259,11 +1259,6 @@
         min-width: 0;
       }
     }
-    @media (min-width: 769px) and (max-width: 820px) {
-      .header .desktop-store-links {
-        display: none;
-      }
-    }
     @media (min-width: 769px) and (max-width: 900px) {
       .header-brand {
         gap: 0;
@@ -1346,41 +1341,6 @@
       flex-shrink: 0;
       font-family: inherit;
       transition: background-color .15s ease, border-color .15s ease;
-    }
-    .desktop-store-links {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .desktop-store-link {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 44px;
-      min-width: 44px;
-      height: 42px;
-      padding: 0;
-      border: 1px solid #d1d5db;
-      border-radius: 8px;
-      background: #f8fafc;
-      color: #374151;
-      cursor: pointer;
-      flex-shrink: 0;
-      transition: background-color .15s ease, border-color .15s ease;
-    }
-    .desktop-store-link:hover {
-      background: #f1f5f9;
-      border-color: #cbd5e1;
-    }
-    .desktop-store-link:focus-visible {
-      outline: 2px solid rgba(20, 40, 160, 0.42);
-      outline-offset: 2px;
-    }
-    .desktop-store-link img {
-      display: block;
-      width: 22px;
-      height: 22px;
-      object-fit: contain;
     }
     .notice-open-btn svg {
       width: 18px;
@@ -3647,42 +3607,27 @@
       background: #111827;
       color: #fff;
     }
-    .profile-modal-backdrop {
-      display: none;
-      position: fixed;
-      inset: 0;
-      z-index: 216;
-      background: rgba(15, 23, 42, 0.35);
+    label.settings-field-label { display: block; }
+    .settings-link-entry {
+      width: 100%;
+      margin-top: 18px;
+      padding: 12px 0 0;
+      border: 0;
+      border-top: 1px solid #eef2f7;
+      background: transparent;
+      color: #0f172a;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 800;
+      line-height: 1.4;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      text-align: left;
     }
-    .profile-modal-backdrop.show { display: block; }
-    .profile-modal {
-      display: none;
-      position: fixed;
-      left: 50%;
-      top: 50%;
-      transform: translate(-50%, -50%);
-      width: min(360px, calc(100vw - 24px));
-      border-radius: 12px;
-      border: 1px solid #e2e8f0;
-      background: #fff;
-      box-shadow: 0 18px 30px rgba(15, 23, 42, 0.2);
-      z-index: 217;
-      padding: 16px;
-    }
-    .profile-modal.show { display: block; }
-    .profile-modal-title {
-      margin: 0 0 12px;
-      font-size: 17px;
-      font-weight: 700;
-      color: #111827;
-    }
-    .profile-modal-field label {
-      display: block;
-      margin-bottom: 6px;
-      font-size: 13px;
-      color: #334155;
-      font-weight: 600;
-    }
+    .settings-link-entry[hidden] { display: none; }
     .profile-modal-field input {
       width: 100%;
       height: 40px;
@@ -3701,30 +3646,6 @@
       margin: 6px 0 0;
       font-size: 12px;
       color: #64748b;
-    }
-    .profile-modal-actions {
-      margin-top: 14px;
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-    }
-    .profile-modal-btn {
-      min-width: 74px;
-      height: 36px;
-      padding: 0 12px;
-      border-radius: 8px;
-      border: 1px solid #cbd5e1;
-      background: #fff;
-      color: #0f172a;
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
-      font-family: inherit;
-    }
-    .profile-modal-btn.primary {
-      background: #111827;
-      border-color: #111827;
-      color: #fff;
     }
     .profile-modal-delete-link {
       display: inline-block;
@@ -8963,9 +8884,6 @@
 
     /* 모바일: 레이아웃 전환 + 하단 시트 */
     @media (max-width: 768px) {
-      .desktop-store-links {
-        display: none;
-      }
       .header {
         gap: 10px 8px;
       }
@@ -11655,14 +11573,6 @@
         </div>
       </div>
     <div class="site-profile-wrap">
-      <div class="desktop-store-links" aria-label="셔틀Go 앱 다운로드">
-        <a class="desktop-store-link" href="https://apps.apple.com/kr/app/%EC%85%94%ED%8B%80go-%ED%86%B5%EA%B7%BC-%EC%85%94%ED%8B%80-%EB%85%B8%EC%84%A0-%EA%B2%80%EC%83%89/id6793066543" target="_blank" rel="noopener noreferrer" title="App Store" aria-label="App Store에서 셔틀Go 다운로드">
-          <img src="/page/assets/app-store-official.png" alt="" aria-hidden="true" />
-        </a>
-        <a class="desktop-store-link" href="https://play.google.com/store/apps/details?id=com.shuttlego.app" target="_blank" rel="noopener noreferrer" title="Google Play" aria-label="Google Play에서 셔틀Go 다운로드">
-          <img src="/page/assets/google-play-official.png" alt="" aria-hidden="true" />
-        </a>
-      </div>
       <button type="button" class="notice-open-btn notice-open-btn-desktop" id="noticeOpenBtn" title="공지" aria-label="공지">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M3 11.5v1a2.5 2.5 0 0 0 2.5 2.5H6l1.8 4h2.2L8.6 15H13l5 3V6l-5 3H5.5A2.5 2.5 0 0 0 3 11.5z"></path>
@@ -11898,27 +11808,11 @@
     <button type="button" class="account-menu-item" id="accountMenuLeaderboardBtn"><img class="account-menu-item-icon" src="/images/rank_icon.png" alt="" /><span class="account-menu-item-label">랭킹</span></button>
     <button type="button" class="account-menu-item" id="accountMenuFavoritesBtn"><img class="account-menu-item-icon" src="/images/favorite_icon.png" alt="" /><span class="account-menu-item-label">즐겨찾기</span></button>
     <button type="button" class="account-menu-item" id="accountMenuReportsBtn"><img class="account-menu-item-icon" src="/images/report_icon.png" alt="" /><span class="account-menu-item-label">제보 기록</span></button>
-    <button type="button" class="account-menu-item" id="accountMenuProfileBtn"><img class="account-menu-item-icon" src="/images/profile_icon.png" alt="" /><span class="account-menu-item-label">내 프로필</span></button>
     <button type="button" class="account-menu-item" id="accountMenuSettingsBtn"><img class="account-menu-item-icon" src="/images/setting_icon.png" alt="" /><span class="account-menu-item-label">설정</span></button>
     <button type="button" class="account-menu-item" id="accountMenuIssueBtn"><img class="account-menu-item-icon" src="/images/issue_icon.png" alt="" /><span class="account-menu-item-label">이슈 건의하기</span></button>
     <div class="account-menu-divider" id="accountMenuDividerBeforeLegal"></div>
     <button type="button" class="account-menu-item account-menu-legal-item" id="accountMenuTermsBtn">이용약관</button>
     <button type="button" class="account-menu-item account-menu-legal-item" id="accountMenuPrivacyBtn">개인정보처리방침</button>
-  </div>
-
-  <div class="profile-modal-backdrop" id="profileModalBackdrop" aria-hidden="true"></div>
-  <div class="profile-modal" id="profileModal" role="dialog" aria-label="내 프로필">
-    <h2 class="profile-modal-title">내 프로필</h2>
-    <div class="profile-modal-field">
-      <label for="profileNicknameInput">닉네임</label>
-      <input type="text" id="profileNicknameInput" maxlength="20" autocomplete="nickname" />
-      <p class="profile-modal-help">2~20자</p>
-    </div>
-    <div class="profile-modal-actions">
-      <button type="button" class="profile-modal-btn" id="profileModalCancelBtn">닫기</button>
-      <button type="button" class="profile-modal-btn primary" id="profileModalSaveBtn">저장</button>
-    </div>
-    <a href="#" class="profile-modal-delete-link" id="profileModalDeleteBtn">탈퇴하기</a>
   </div>
 
   <div class="settings-modal-backdrop" id="settingsModalBackdrop" aria-hidden="true"></div>
@@ -11928,6 +11822,11 @@
       <button type="button" class="settings-modal-close-btn" id="settingsModalCloseBtn" aria-label="닫기">×</button>
     </div>
     <div class="settings-modal-body">
+      <div class="settings-field profile-modal-field">
+        <label class="settings-field-label" for="profileNicknameInput">닉네임</label>
+        <input type="text" id="profileNicknameInput" maxlength="20" autocomplete="nickname" />
+        <p class="profile-modal-help">2~20자</p>
+      </div>
       <div class="settings-field">
         <p class="settings-field-label">검색 방식 기본값</p>
         <div class="settings-mode-options">
@@ -11944,6 +11843,10 @@
         </div>
         <input type="range" class="settings-range-slider" id="settingsMaxDistanceSlider" min="0" max="30" step="0.5" value="3" />
       </div>
+      <button type="button" class="settings-link-entry" id="settingsNotifEntryBtn" hidden>
+        <span>알림 설정</span>
+        <span class="settings-consent-chevron" aria-hidden="true">&gt;</span>
+      </button>
       <button type="button" class="settings-consent-entry" id="settingsConsentEntryBtn" aria-expanded="false" aria-controls="settingsConsentDetail">
         <span>개인정보 수집 및 이용 동의</span>
         <span class="settings-consent-chevron" aria-hidden="true">&gt;</span>
@@ -11958,6 +11861,7 @@
         <button type="button" class="settings-modal-btn" id="settingsModalCancelBtn">닫기</button>
         <button type="button" class="settings-modal-btn primary" id="settingsModalSaveBtn">저장</button>
       </div>
+      <a href="#" class="profile-modal-delete-link" id="profileModalDeleteBtn">탈퇴하기</a>
     </div>
   </div>
 
@@ -12469,17 +12373,12 @@
       var accountMenuLeaderboardBtn = document.getElementById('accountMenuLeaderboardBtn');
       var accountMenuFavoritesBtn = document.getElementById('accountMenuFavoritesBtn');
       var accountMenuSettingsBtn = document.getElementById('accountMenuSettingsBtn');
-      var accountMenuProfileBtn = document.getElementById('accountMenuProfileBtn');
       var accountMenuReportsBtn = document.getElementById('accountMenuReportsBtn');
       var accountMenuLogoutBtn = document.getElementById('accountMenuLogoutBtn');
       var accountMenuIssueBtn = document.getElementById('accountMenuIssueBtn');
       var accountMenuTermsBtn = document.getElementById('accountMenuTermsBtn');
       var accountMenuPrivacyBtn = document.getElementById('accountMenuPrivacyBtn');
-      var profileModalBackdrop = document.getElementById('profileModalBackdrop');
-      var profileModal = document.getElementById('profileModal');
       var profileNicknameInput = document.getElementById('profileNicknameInput');
-      var profileModalSaveBtn = document.getElementById('profileModalSaveBtn');
-      var profileModalCancelBtn = document.getElementById('profileModalCancelBtn');
       var profileModalDeleteBtn = document.getElementById('profileModalDeleteBtn');
       var settingsModalBackdrop = document.getElementById('settingsModalBackdrop');
       var settingsModal = document.getElementById('settingsModal');
@@ -14564,7 +14463,6 @@
         if (accountMenuDividerAfterPrimary) accountMenuDividerAfterPrimary.style.display = '';
         if (accountMenuLeaderboardBtn) accountMenuLeaderboardBtn.style.display = '';
         if (accountMenuSettingsBtn) accountMenuSettingsBtn.style.display = isLoggedIn ? '' : 'none';
-        if (accountMenuProfileBtn) accountMenuProfileBtn.style.display = isLoggedIn ? '' : 'none';
         if (accountMenuLogoutBtn) accountMenuLogoutBtn.style.display = isLoggedIn ? '' : 'none';
         if (accountMenuDividerAfterProfile) accountMenuDividerAfterProfile.style.display = isLoggedIn ? '' : 'none';
         if (accountMenuReportsBtn) accountMenuReportsBtn.style.display = '';
@@ -17690,30 +17588,16 @@
         }
       }
 
-      function closeProfileModal() {
-        if (profileModalBackdrop) profileModalBackdrop.classList.remove('show');
-        if (profileModal) profileModal.classList.remove('show');
-      }
-
-      function openProfileModal() {
-        if (!authState.logged_in || !authState.user || !profileModal || !profileModalBackdrop) return;
-        if (profileNicknameInput) profileNicknameInput.value = String(authState.user.nickname || '');
-        profileModalBackdrop.classList.add('show');
-        profileModal.classList.add('show');
-        setTimeout(function() {
-          if (profileNicknameInput) profileNicknameInput.focus();
-        }, 0);
-      }
-
-      function saveProfileNickname() {
-        if (!authState.logged_in || !authState.user || !profileNicknameInput) return;
+      // The nickname lives in Settings. Resolves to true when it was changed, false when it was left as it is.
+      function saveProfileNicknameIfChanged() {
+        if (!authState.logged_in || !authState.user || !profileNicknameInput) return Promise.resolve(false);
         var next = String(profileNicknameInput.value || '').trim();
+        if (next === String(authState.user.nickname || '')) return Promise.resolve(false);
         if (next.length < 2 || next.length > 20) {
-          alert('닉네임은 2~20자여야 합니다.');
           profileNicknameInput.focus();
-          return;
+          return Promise.reject(new Error('닉네임은 2~20자여야 합니다.'));
         }
-        fetch(API_BASE + '/api/me/profile', {
+        return fetch(API_BASE + '/api/me/profile', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ nickname: next })
@@ -17725,14 +17609,7 @@
           })
           .then(function(result) {
             if (!result.ok) throw new Error(result.data.error || '닉네임 변경에 실패했습니다.');
-            return refreshAuthState();
-          })
-          .then(function() {
-            closeProfileModal();
-            alert('닉네임이 변경되었습니다.');
-          })
-          .catch(function(err) {
-            alert(err && err.message ? err.message : '닉네임 변경에 실패했습니다.');
+            return true;
           });
       }
 
@@ -17751,7 +17628,7 @@
           .then(function(result) {
             if (!result) return null;
             if (!result.ok) throw new Error(result.data.error || '탈퇴 처리에 실패했습니다.');
-            closeProfileModal();
+            closeSettingsModal();
             closeAccountMenu();
             return refreshAuthState().then(function() {
               return appAlert('탈퇴가 완료되었습니다.');
@@ -23787,12 +23664,6 @@
           openIssueModal();
         });
       }
-      if (accountMenuProfileBtn) {
-        accountMenuProfileBtn.addEventListener('click', function() {
-          closeAccountMenu();
-          openProfileModal();
-        });
-      }
       window.addEventListener('shuttlego:analytics-consent', syncAnalyticsConsentUi);
       syncAnalyticsConsentUi();
       if (accountMenuTermsBtn) {
@@ -23825,21 +23696,17 @@
             });
         });
       }
-      if (profileModalSaveBtn) profileModalSaveBtn.addEventListener('click', saveProfileNickname);
-      if (profileModalCancelBtn) profileModalCancelBtn.addEventListener('click', closeProfileModal);
       if (profileModalDeleteBtn) {
         profileModalDeleteBtn.addEventListener('click', function(e) {
           if (e && typeof e.preventDefault === 'function') e.preventDefault();
           deleteMyAccount();
         });
       }
-      if (profileModalBackdrop) profileModalBackdrop.addEventListener('click', closeProfileModal);
-      if (profileModal) profileModal.addEventListener('click', function(e) { e.stopPropagation(); });
       if (profileNicknameInput) {
         profileNicknameInput.addEventListener('keydown', function(e) {
           if (e.key !== 'Enter') return;
           e.preventDefault();
-          saveProfileNickname();
+          saveSettingsModal();
         });
       }
       if (issueModalCloseBtn) issueModalCloseBtn.addEventListener('click', closeIssueModal);
@@ -23911,7 +23778,6 @@
         }
         if (issueModal && issueModal.classList.contains('show')) closeIssueModal();
         if (noticeModal && noticeModal.classList.contains('show')) closeNoticeModal();
-        if (profileModal && profileModal.classList.contains('show')) closeProfileModal();
         closeAccountMenu();
         closeHistoryPopover();
         closeEndpointPickerModal();
@@ -40060,6 +39926,8 @@
         }
         if (settingsSearchModeHelp) settingsSearchModeHelp.textContent = getRouteSearchModeHelpText(mode);
         if (settingsMaxDistanceField) settingsMaxDistanceField.hidden = autoRadiusEnabled();
+        var settingsNotifEntryBtn = document.getElementById('settingsNotifEntryBtn');
+        if (settingsNotifEntryBtn) settingsNotifEntryBtn.hidden = !notifOn();
         if (settingsMaxDistanceSlider) settingsMaxDistanceSlider.value = String(settingsDraftMaxDistanceKm);
         if (settingsMaxDistanceValue) settingsMaxDistanceValue.textContent = formatMaxDistanceKm(settingsDraftMaxDistanceKm);
         if (settingsAnalyticsConsentCheckbox) {
@@ -40115,6 +39983,7 @@
           ? analyticsManager.getConsent()
           : 'granted';
         settingsConsentDetailExpanded = false;
+        if (profileNicknameInput) profileNicknameInput.value = String(authState.user && authState.user.nickname || '');
         syncSettingsModalUi();
         settingsModalBackdrop.classList.add('show');
         settingsModal.classList.add('show');
@@ -40129,14 +39998,19 @@
         if (!authState.logged_in) return;
         var selectedMode = normalizeRouteSearchMode(settingsDraftRouteSearchMode);
         var selectedMaxDistance = normalizeRouteMaxDistanceKm(settingsDraftMaxDistanceKm);
-        fetch(API_BASE + '/api/me/preferences', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            route_search_mode: selectedMode,
-            route_max_distance_km: selectedMaxDistance
+        var nicknameChanged = false;
+        saveProfileNicknameIfChanged()
+          .then(function(changed) {
+            nicknameChanged = changed;
+            return fetch(API_BASE + '/api/me/preferences', {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                route_search_mode: selectedMode,
+                route_max_distance_km: selectedMaxDistance
+              })
+            });
           })
-        })
           .then(function(r) {
             return r.json().catch(function() { return {}; }).then(function(data) {
               return { ok: r.ok, data: data };
@@ -40150,8 +40024,11 @@
             applyRouteSearchPreferences(authState.preferences);
             chooseAnalyticsConsent(settingsDraftAnalyticsConsent);
             closeSettingsModal();
+            if (nicknameChanged) return refreshAuthState();
           })
           .catch(function(err) {
+            // The nickname may have been saved before the rest failed: show the account as it is now.
+            if (nicknameChanged) refreshAuthState();
             alert(err && err.message ? err.message : '설정을 저장하지 못했습니다.');
           });
       }
@@ -45086,7 +44963,7 @@
           ['issueModalCloseBtn', 'issueModalBackdrop'],
           ['noticeModalCloseBtn', 'noticeModalBackdrop'],
           ['settingsModalCloseBtn', 'settingsModalBackdrop'],
-          [null, 'profileModalBackdrop'], [null, 'sitePickerBackdrop'], [null, 'timePickerBackdrop'],
+          [null, 'sitePickerBackdrop'], [null, 'timePickerBackdrop'],
           [null, 'endpointPickerBackdrop'], [null, 'accountMenuBackdrop'], [null, 'locationPermissionBackdrop'],
           ['routeHeaderBackBtn'], ['btnBackFromRoutes']
         ];
@@ -49499,6 +49376,16 @@
       if (settingsModalCancelBtn) settingsModalCancelBtn.addEventListener('click', closeSettingsModal);
       if (settingsModalBackdrop) settingsModalBackdrop.addEventListener('click', closeSettingsModal);
       if (settingsModalSaveBtn) settingsModalSaveBtn.addEventListener('click', saveSettingsModal);
+      // One alarm-settings screen with two ways in: the gear in the inbox and this row.
+      var settingsNotifEntry = document.getElementById('settingsNotifEntryBtn');
+      if (settingsNotifEntry) {
+        settingsNotifEntry.addEventListener('click', function() {
+          if (!notifOn()) return;
+          closeSettingsModal();
+          openNotifPanel();
+          openNotifSettings();
+        });
+      }
       if (settingsSearchModeDistanceBtn) {
         settingsSearchModeDistanceBtn.addEventListener('click', function() {
           settingsDraftRouteSearchMode = 'distance';
