@@ -41838,8 +41838,46 @@
         });
       }
 
+      // Server switch assignment_visible_only: the source asked for fewer calls, so a result
+      // card's vehicles are asked only once the card is on screen (an opened detail is). Off,
+      // or without IntersectionObserver, every card is asked at once as before.
+      var vehicleAssignmentObserver = null;
+      function vehicleAssignmentVisibleOnly() {
+        var flags = window.__SG_FLAGS || {};
+        return !!flags.assignment_visible_only && typeof window.IntersectionObserver === 'function';
+      }
+      function observeVehicleAssignmentCard(card, option) {
+        if (!vehicleAssignmentObserver) {
+          vehicleAssignmentObserver = new window.IntersectionObserver(function(entries) {
+            entries.forEach(function(entry) {
+              if (!entry.isIntersecting) return;
+              var target = entry.target;
+              vehicleAssignmentObserver.unobserve(target);
+              var waiting = target.__vehicleAssignmentWaiting;
+              target.__vehicleAssignmentWaiting = null;
+              if (waiting && target.isConnected && getLiveRouteCardForOption(waiting) === target) {
+                requestVehicleAssignmentTargets(collectVehicleAssignmentTargets([waiting]));
+              }
+            });
+          }, { rootMargin: '120px 0px' });
+        }
+        card.__vehicleAssignmentWaiting = option;
+        vehicleAssignmentObserver.observe(card);
+      }
+
       function refreshVehicleAssignments(options) {
-        requestVehicleAssignmentTargets(collectVehicleAssignmentTargets(options));
+        var list = Array.isArray(options) ? options : [];
+        if (!vehicleAssignmentVisibleOnly() || list.length <= 1) {
+          requestVehicleAssignmentTargets(collectVehicleAssignmentTargets(list));
+          return;
+        }
+        var now = [];
+        list.forEach(function(option) {
+          var card = option ? getLiveRouteCardForOption(option) : null;
+          if (card) observeVehicleAssignmentCard(card, option);
+          else if (option) now.push(option);
+        });
+        if (now.length) requestVehicleAssignmentTargets(collectVehicleAssignmentTargets(now));
       }
 
       function resetRouteShareButtonLabel(button, originalText) {
