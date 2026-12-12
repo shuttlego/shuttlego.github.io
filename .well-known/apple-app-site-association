@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["3863G6482Y.com.shuttlego.ios"],
+        "components": [
+          { "/": "/b/*", "comment": "Board posts and comments" }
+        ]
+      }
+    ]
+  }
+}

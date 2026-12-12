@@ -43,7 +43,7 @@ ESBUILD = ["npx", "--yes", "esbuild@0.24.2"]
 INLINE_EXTRACT_MIN_BYTES = 20_000
 COPY_ITEMS = [
     "auth-callback.html", "dev.config.js", "legal.css", "robots.txt", "sitemap.xml", "CNAME",
-    "fonts", "auth", "page", "images", "privacy", "terms", "sw.js",
+    "fonts", "auth", "page", "images", "privacy", "terms", "sw.js", ".well-known",
 ]
 DEV_CONFIG_TAG = '<script src="dev.config.js"></script>'
 KILL_SERVICE_WORKER = """// Published to turn the service worker off everywhere (v0.9.6 rollout, step 2).
