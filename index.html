@@ -385,7 +385,12 @@
       window.__startShuttleAppIfReady = function() {
         if (bootState.started || !bootState.sdkReady || !bootState.domReady || typeof window.__initShuttleApp !== 'function') return;
         bootState.started = true;
-        window.__initShuttleApp();
+        try {
+          window.__initShuttleApp();
+        } finally {
+          // The app has set the first-screen buttons from the flags (or will on sg:flags).
+          if (window.__SG_EARLY_UI) window.__SG_EARLY_UI.started();
+        }
       };
       function showMapSdkLoadError() {
         var mapEl = document.getElementById('map');
@@ -407,6 +412,183 @@
       };
       script.onerror = showMapSdkLoadError;
       document.head.appendChild(script);
+    })();
+  </script>
+  <script data-sg-boot>
+    (function earlyFlagUi() {
+      // ── 스위치로 켜지는 첫 화면 버튼 미리 보이기 (switch: early_flag_ui) ──────────
+      // The bell and the board and stops buttons follow the bootstrap flags, which the app
+      // applies when it starts (after the map SDK and the app script). Until then the page
+      // showed its defaults (the notice icon, no buttons), and on a phone it changed a second
+      // or more after the first paint. With the switch on, the values those buttons need are
+      // kept here; the next visit marks <html data-sg-early> before the first paint and CSS
+      // shows them. The fresh bootstrap corrects the mark when it arrives, and it is removed
+      // once the app has started and applied the flags itself. A tap on such a button in the
+      // meantime is held (the button dims) and passed on when the app can handle it. A shared
+      // route link (/r/..., ?share=) hides the board and stops buttons, so there only the bell
+      // is shown early. With the switch off nothing is kept and the page behaves as before.
+      // The site name, the departure time and the sheet title are placeholders until the app
+      // writes them ("평일 00:00 출발"); with the switch on they stay blank until then, so the early
+      // first paint (WebKit paints sooner once the buttons show) never shows the wrong ones.
+      // Runs after the boot shim above, so the bootstrap request has already left.
+      var boot = window.__SG_BOOT;
+      if (!boot || !boot.promise) return;  // no shim (no fetch): no bootstrap flags either
+      function lsGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+      function lsSet(key, value) { try { localStorage.setItem(key, value); return true; } catch (e) { return false; } }
+      function lsDel(key) { try { localStorage.removeItem(key); } catch (e) {} }
+      function tEvent(name) { try { if (window.__sgTelemetry) window.__sgTelemetry.event(name); } catch (e) {} }
+      var EARLY_KEY = 'sg_flag_ui_v1';
+      var EARLY_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
+      var EARLY_TAP_MAX_MS = 5000;
+      var EARLY_GIVE_UP_MS = 10000;  // after the app started, without a bootstrap answer
+      var EARLY_BUTTONS = { btnMapBoard: 'board', btnMapStops: 'stops', noticeOpenBtn: 'notif', mobileNoticeOpenBtn: 'notif' };
+      var early = { tokens: null, stored: null, appliedAt: 0, settled: false, started: false, done: false, tap: null };
+      function earlyTokensOf(flags) {
+        var list = [];
+        if (flags.board) list.push('board');
+        if (flags.notifications) list.push('notif');
+        if (flags.map_stops) list.push('stops');
+        return list.join(' ');
+      }
+      var earlyShared = /^\/r\/[^/?#]+\/?$/.test(location.pathname || '') || /[?&]share=[^&]/.test(location.search || '');
+      // What this page shows early out of the stored or fresh values.
+      function earlyView(tokens) {
+        if (!earlyShared) return tokens;
+        return (' ' + tokens + ' ').indexOf(' notif ') >= 0 ? 'notif' : '';
+      }
+      function earlySet(tokens) {
+        early.tokens = tokens;
+        var root = document.documentElement;
+        if (tokens === null) root.removeAttribute('data-sg-early');
+        else root.setAttribute('data-sg-early', tokens);
+      }
+      function earlyMark(value) {
+        try { if (window.__sgTelemetry) window.__sgTelemetry.mark('flag_ui_ms', value); } catch (e) {}
+      }
+      function earlyDropTap() {
+        if (early.tap) early.tap.el.classList.remove('sg-early-pending');
+        early.tap = null;
+      }
+      // <html data-sg-early-text> hides each placeholder (visibility, so the layout stays) until
+      // the app first writes it, or 10 s after the app started. The site name is first written
+      // from the page's own one-site list, so it waits until the app has replaced that list.
+      var EARLY_TEXTS = {
+        site: ['#siteSelectTrigger .site-trigger-text', '#siteSelect option'],
+        depart: ['#departureTriggerText'],
+        title: ['#panelTitle']
+      };
+      var earlyTexts = { held: '', watching: false };
+      function earlyTextsSet(tokens) {
+        earlyTexts.held = tokens;
+        if (tokens) document.documentElement.setAttribute('data-sg-early-text', tokens);
+        else document.documentElement.removeAttribute('data-sg-early-text');
+      }
+      function earlyTextShown(name) {
+        earlyTextsSet(earlyTexts.held.split(' ').filter(function(t) { return t && t !== name; }).join(' '));
+      }
+      function earlyTextsWatch() {
+        if (earlyTexts.watching || !earlyTexts.held || document.readyState === 'loading') return;
+        earlyTexts.watching = true;
+        Object.keys(EARLY_TEXTS).forEach(function(name) {
+          var el = document.querySelector(EARLY_TEXTS[name][0]);
+          var stale = EARLY_TEXTS[name][1] ? document.querySelector(EARLY_TEXTS[name][1]) : null;
+          if (!el) { earlyTextShown(name); return; }
+          var watch = new MutationObserver(function() {
+            if (stale && stale.isConnected) return;
+            watch.disconnect();
+            earlyTextShown(name);
+          });
+          watch.observe(el, { childList: true, characterData: true, subtree: true });
+        });
+      }
+      function earlyTextsHold() {
+        if (earlyTexts.held || earlyTexts.watching || early.started || typeof MutationObserver !== 'function') return;
+        earlyTextsSet('site depart title');
+        earlyTextsWatch();
+      }
+      document.addEventListener('readystatechange', earlyTextsWatch);
+      function earlyPainted() {
+        try {
+          return performance.getEntriesByType('paint').some(function(e) { return e.name === 'first-contentful-paint'; });
+        } catch (e) { return true; }
+      }
+      (function loadEarly() {
+        var raw = lsGet(EARLY_KEY);
+        if (!raw) return;
+        try {
+          var saved = JSON.parse(raw), age = Date.now() - Number(saved && saved.at);
+          if (!(age >= 0 && age < EARLY_MAX_AGE_MS) || typeof saved.ui !== 'string') { lsDel(EARLY_KEY); return; }
+          early.stored = saved.ui;
+          early.appliedAt = (window.performance && performance.now) ? performance.now() : 0;
+          earlySet(earlyView(saved.ui));
+          earlyTextsHold();
+        } catch (e) { lsDel(EARLY_KEY); }
+      })();
+      // Ends the early state once the app has started and the flags are known: from then on
+      // the app's own button state is the only one, and a held tap goes to the app.
+      function earlyFinish(gaveUp) {
+        if (early.done || !early.settled || !early.started) return;
+        early.done = true;
+        if (!gaveUp) earlyMark();  // first mark wins: when the stored values were right, their time stays
+        if (early.tokens === null) return;
+        earlySet(null);
+        var tap = early.tap;
+        earlyDropTap();
+        if (!tap || gaveUp) return;
+        // After the app's own bootstrap handlers (the board may have opened by itself on a PC).
+        setTimeout(function() {
+          var el = tap.el;
+          if (Date.now() - tap.at > EARLY_TAP_MAX_MS || el.hidden || !el.isConnected || !el.getClientRects().length) return;
+          if (el.classList.contains('active') || el.getAttribute('aria-pressed') === 'true') return;
+          tEvent('boot_flag_ui_tap');
+          el.click();
+        }, 0);
+      }
+      function earlySettle(data, flags) {
+        var on = !!(data && flags.early_flag_ui);
+        var fresh = data ? earlyTokensOf(flags) : '';
+        if (data) {
+          if (!on) lsDel(EARLY_KEY);
+          else if (!lsSet(EARLY_KEY, JSON.stringify({ at: Date.now(), ui: fresh }))) lsDel(EARLY_KEY);
+        }
+        if (early.done) return;  // given up waiting: the app shows the flags as they come
+        early.settled = true;
+        if (early.tokens !== null || on) {
+          if (early.stored !== null && data) tEvent(early.stored === fresh ? 'boot_flag_ui_used' : 'boot_flag_ui_changed');
+          if (early.stored !== null && earlyView(early.stored) === earlyView(fresh)) earlyMark(early.appliedAt);
+          else earlyMark();
+          // First visit: blank the placeholders too, unless the browser has already shown them.
+          if (on && early.stored === null && !earlyPainted()) earlyTextsHold();
+          earlySet(earlyView(fresh));
+        }
+        earlyFinish();
+      }
+      window.__SG_EARLY_UI = {
+        started: function() {
+          early.started = true;
+          earlyFinish();
+          if (earlyTexts.held) setTimeout(function() { earlyTextsSet(''); }, EARLY_GIVE_UP_MS);
+          // A bootstrap answer that does not come must not keep the buttons up and hold taps:
+          // the page then goes back to the app's own state, as with the switch off.
+          if (!early.done) setTimeout(function() { early.settled = true; earlyFinish(true); }, EARLY_GIVE_UP_MS);
+        }
+      };
+      // Capture phase, before the app's own listeners (which exist once the app has started
+      // but may still be waiting for the flags).
+      document.addEventListener('click', function(e) {
+        if (early.tokens === null || early.done) return;
+        var el = e.target && e.target.closest ? e.target.closest('#btnMapBoard, #btnMapStops, #noticeOpenBtn, #mobileNoticeOpenBtn') : null;
+        if (!el || (' ' + early.tokens + ' ').indexOf(' ' + EARLY_BUTTONS[el.id] + ' ') < 0) { earlyDropTap(); return; }
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        earlyDropTap();
+        early.tap = { el: el, at: Date.now() };
+        el.classList.add('sg-early-pending');
+      }, true);
+      // After the shim's own handler (flags set, sg:flags sent to the app if it has started).
+      boot.promise.then(function(data) {
+        try { earlySettle(data, (data && data.flags) || {}); } catch (e) { earlySet(null); earlyTextsSet(''); }
+      });
     })();
   </script>
   <script data-sg-boot>
@@ -6152,6 +6334,19 @@
     .notice-open-btn .notif-bell-icon { display: none; }
     .notice-open-btn.is-bell svg { display: none; }
     .notice-open-btn.is-bell .notif-bell-icon { display: block; }
+    /* Switch early_flag_ui: until the app has applied the flags, <html data-sg-early> (set in the
+       boot script from the last visit's values) shows the bell and the board and stops buttons.
+       A tap held until the app can take it dims the button. */
+    html[data-sg-early~="notif"] .notice-open-btn svg { display: none; }
+    html[data-sg-early~="notif"] .notice-open-btn .notif-bell-icon { display: block; }
+    html[data-sg-early~="board"] .btn-map-board[hidden]:not(.shared-route-hidden),
+    html[data-sg-early~="stops"] .btn-map-stops[hidden]:not(.shared-route-hidden) { display: flex !important; }
+    .sg-early-pending { opacity: .6; }
+    /* Switch early_flag_ui: <html data-sg-early-text> keeps the site, departure and sheet-title
+       placeholders blank until the app writes them. */
+    html[data-sg-early-text~="site"] #siteSelectTrigger .site-trigger-text,
+    html[data-sg-early-text~="depart"] #departureTriggerText,
+    html[data-sg-early-text~="title"] #panelTitle { visibility: hidden; }
     .route-mode-profile-btn.has-notif-dot { position: relative; }
     .route-mode-profile-btn.has-notif-dot::after {
       content: ""; position: absolute; top: 6px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 2px #fff;
