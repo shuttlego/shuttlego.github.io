@@ -10107,6 +10107,113 @@
       background: #111827;
       color: #fff;
     }
+    /* Ranking: kind tabs (community | reports) above the period tabs. */
+    .report-data-tabs.stacked {
+      flex-direction: column;
+      gap: 12px;
+    }
+    .ranking-kind-tabs {
+      display: flex;
+      gap: 20px;
+      border-bottom: 1px solid #eef2f7;
+    }
+    .ranking-kind-tab {
+      min-height: 40px;
+      padding: 0 2px;
+      margin-bottom: -1px;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: none;
+      color: #94a3b8;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      cursor: pointer;
+    }
+    .ranking-kind-tab.active {
+      color: #0f172a;
+      border-bottom-color: #111827;
+    }
+    .report-data-tab-row {
+      display: flex;
+      gap: 8px;
+    }
+    .community-rank-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .community-rank-empty b {
+      color: #0f172a;
+    }
+    .community-rank-write-btn {
+      margin-top: 10px;
+      min-height: 38px;
+      padding: 0 18px;
+      border: 0;
+      border-radius: 999px;
+      background: #111827;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .community-rank-me {
+      position: sticky;
+      bottom: -18px;
+      margin-top: 12px;
+      padding: 12px 14px;
+      border: 1px solid #c9dcff;
+      border-radius: 14px;
+      background: #f4f8ff;
+      color: #0f172a;
+      font-size: 14px;
+    }
+    .community-rank-me-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .community-rank-me-toggle {
+      flex: none;
+      min-height: 32px;
+      padding: 0 12px;
+      border: 1px solid #c9dcff;
+      border-radius: 999px;
+      background: #fff;
+      color: #1d4ed8;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .community-rank-me-parts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .community-rank-me-parts[hidden] {
+      display: none;
+    }
+    .community-rank-part {
+      display: inline-flex;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #fff;
+      color: #475569;
+      font-size: 13px;
+    }
+    .community-rank-part.minus b {
+      color: #dc2626;
+    }
+    .community-rank-me-hint {
+      margin-top: 6px;
+      color: #64748b;
+      font-size: 13px;
+    }
     .report-table-wrap {
       width: 100%;
       overflow-x: hidden;
@@ -12961,6 +13068,9 @@
       var reportDataState = {
         mode: '',
         leaderboardWindow: 'all',
+        leaderboardKind: 'report',
+        communityWindow: '',
+        leaderboardSeq: 0,
         myReportsItems: [],
         myReportsBasicGroups: [],
         myReportsRouteGroups: [],
@@ -25828,6 +25938,7 @@
         ['comment', '댓글·답글', '내 글에 달린 댓글과 내 댓글에 달린 답글'],
         ['like', '좋아요', '내 글과 댓글에 눌린 좋아요'],
         ['rank', '제보 랭킹 순위', '도착 제보 랭킹 1–3위에 들거나 그 안에서 순위가 올랐을 때'],
+        ['community_rank', '커뮤니티 랭킹 순위', '커뮤니티 랭킹 1–3위에 들거나 그 안에서 순위가 올랐을 때'],
         ['notice', '공지', '새 공지를 알림함에도 보여 줍니다. 꺼도 메뉴의 공지에서 볼 수 있습니다.']
       ];
 
@@ -26013,6 +26124,13 @@
           });
           return { ico: 'rank', icon: NOTIF_ICON_RANK, text: '도착 제보 랭킹 ' + (parts.join(', ') || '순위') + '에 올랐습니다.', sub: '랭킹 보기', gone: false };
         }
+        if (kind === 'community_rank') {
+          var cranks = item.ranks || {}, cparts = [];
+          NOTIF_RANK_LABELS.forEach(function(pair) {
+            if (boardNum(cranks[pair[0]])) cparts.push('<b>' + pair[1] + ' ' + boardNum(cranks[pair[0]]) + '위</b>');
+          });
+          return { ico: 'rank', icon: NOTIF_ICON_RANK, text: '커뮤니티 랭킹 ' + (cparts.join(', ') || '순위') + '에 올랐습니다.', sub: '랭킹 보기', gone: false };
+        }
         if (kind === 'moderation') {
           if (item.action === 'banned') {
             var until = notifUntilText(item.until);
@@ -26081,6 +26199,13 @@
           openLeaderboardModal(windowKey);
           return;
         }
+        if (kind === 'community_rank') {
+          var cwindow = '', cranksOpen = item.ranks || {};
+          for (var ci = NOTIF_RANK_LABELS.length - 1; ci >= 0; ci--) if (boardNum(cranksOpen[NOTIF_RANK_LABELS[ci][0]])) cwindow = NOTIF_RANK_LABELS[ci][0];
+          closeNotifPanel();
+          openLeaderboardModal(cwindow || null, { kind: 'community' });
+          return;
+        }
         if (kind === 'moderation') {
           if (!boardEnabled()) return;
           closeNotifPanel();
@@ -26113,7 +26238,7 @@
           return;
         }
         var inbox = notif.prefs.inbox || {};
-        root.innerHTML = NOTIF_PREF_ROWS.map(function(row) {
+        root.innerHTML = NOTIF_PREF_ROWS.filter(notifRowShown).map(function(row) {
           return '<label class="notif-pref"><span class="notif-pref-text"><b>' + escapeHtml(row[1]) + '</b><span>' + escapeHtml(row[2]) + '</span></span>' +
             '<span class="notif-switch"><input type="checkbox" data-notif-pref="' + row[0] + '"' + (inbox[row[0]] !== false ? ' checked' : '') + ' /><i></i></span></label>';
         }).join('') + '<div class="notif-pref-note">끈 항목은 알림함에 쌓이지 않습니다. 이미 받은 알림은 그대로 남습니다.</div>' + notifPushSettingsHtml();
@@ -26155,8 +26280,11 @@
       var NOTIF_PUSH_ROWS = [
         ['comment', '댓글·답글', '달리면 바로 알려 드립니다. 이어지는 댓글은 10분씩 모아 보냅니다.'],
         ['like', '좋아요', '1·10·50·100번째 좋아요에만 보냅니다.'],
-        ['rank', '제보 랭킹 순위', '순위가 오른 날 한 번 보냅니다.']
+        ['rank', '제보 랭킹 순위', '순위가 오른 날 한 번 보냅니다.'],
+        ['community_rank', '커뮤니티 랭킹 순위', '순위가 오른 날 한 번 보냅니다.']
       ];
+      // Rows of the community ranking only while it is on.
+      function notifRowShown(row) { return row[0] !== 'community_rank' || !!boardFlags().community_rank; }
       function notifPushBridge() { return hasNativeBridgeMethod('pushBridgeReady') ? getNativeBridge() : null; }
       function notifPushOn() { return notifOn() && !!boardFlags().notifications_push && !!notifPushBridge(); }
       function notifPushState() { return notifPushOn() && notifPush.state && notifPush.state.supported ? notifPush.state : null; }
@@ -26223,6 +26351,9 @@
           } else if (kind === 'rank') {
             if (notif.open) closeNotifPanel();
             openLeaderboardModal('all');
+          } else if (kind === 'community_rank') {
+            if (notif.open) closeNotifPanel();
+            openLeaderboardModal(null, { kind: 'community' });
           } else if (kind === 'inbox' && notifOn() && !notif.open) {
             openNotifPanel(null);
           }
@@ -26257,7 +26388,7 @@
           return '<label class="notif-pref"><span class="notif-pref-text"><b>' + escapeHtml(title) + '</b><span>' + escapeHtml(text) + '</span></span>' +
             '<span class="notif-switch"><input type="checkbox" ' + attr + (on ? ' checked' : '') + ' /><i></i></span></label>';
         };
-        return head + NOTIF_PUSH_ROWS.map(function(item) {
+        return head + NOTIF_PUSH_ROWS.filter(notifRowShown).map(function(item) {
           return row('data-notif-push="' + item[0] + '"', push[item[0]] === true, item[1], item[2]);
         }).join('') + row('data-notif-quiet="1"', notif.prefs.quiet !== false, '밤에는 보내지 않기', '밤 10시부터 아침 6시 사이의 알림은 아침 6시에 보냅니다.') +
           '<div class="notif-pref-note">폰 알림은 5분에 한 번, 하루 20건까지 보냅니다. 그보다 많은 알림은 알림함에서 볼 수 있습니다.</div>';
@@ -48060,32 +48191,113 @@
         return buildInlineStopPillHtml(stopName || '-') + '<span class="eta-title-suffix">제보 내역</span>';
       }
 
-      function openLeaderboardModal(windowKey) {
-        reportDataState.mode = 'leaderboard';
-        reportDataState.leaderboardWindow = windowKey || reportDataState.leaderboardWindow || 'all';
-        openReportDataModal('랭킹');
-        if (reportDataTabs) {
-          reportDataTabs.classList.add('show');
-          var tabDefs = [
-            { key: 'all', label: '전체' },
-            { key: '7d', label: '최근 7일' },
-            { key: '30d', label: '최근 30일' }
-          ];
-          reportDataTabs.innerHTML = '';
-          tabDefs.forEach(function(def) {
-            var btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'report-data-tab' + (def.key === reportDataState.leaderboardWindow ? ' active' : '');
-            btn.textContent = def.label;
-            btn.addEventListener('click', function() {
-              openLeaderboardModal(def.key);
+      // Community ranking (switch community_rank): a "커뮤니티 | 제보" tab row above the period
+      // tabs. The map and menu buttons open the community tab when community_rank_default is on;
+      // everything about reports (their rank notification) keeps opening the report tab.
+      var LEADERBOARD_WINDOWS = [
+        { key: 'all', label: '전체' },
+        { key: '7d', label: '최근 7일' },
+        { key: '30d', label: '최근 30일' }
+      ];
+      var COMMUNITY_PART_LABELS = [
+        ['posts', '글 쓰기'], ['comments', '댓글 쓰기'], ['likes', '받은 좋아요'],
+        ['replies', '받은 댓글'], ['reports', '받아들여진 신고'], ['penalty', '숨겨진 글']
+      ];
+      function rankFlags() { return window.__SG_FLAGS || {}; }
+      function communityRankOn() { return !!rankFlags().community_rank; }
+      function rankEvent(name) {
+        if (!communityRankOn()) return;
+        try { if (window.__sgTelemetry) window.__sgTelemetry.event(name); } catch (e) {}
+      }
+      function communityDefaultWindow() {
+        var days = Number(rankFlags().community_rank_default_window_days);
+        return days === 7 ? '7d' : (days === 0 ? 'all' : '30d');
+      }
+      function openRankingFromButton() {
+        var community = communityRankOn() && !!rankFlags().community_rank_default;
+        rankEvent(community ? 'rank_open_community' : 'rank_open_report');
+        if (community) openLeaderboardModal(null, { kind: 'community' });
+        else openLeaderboardModal(reportDataState.leaderboardWindow || 'all');
+      }
+
+      function renderLeaderboardTabs() {
+        if (!reportDataTabs) return;
+        var kind = reportDataState.leaderboardKind;
+        var activeWindow = kind === 'community' ? reportDataState.communityWindow : reportDataState.leaderboardWindow;
+        var stacked = communityRankOn();
+        reportDataTabs.classList.add('show');
+        reportDataTabs.classList.toggle('stacked', stacked);
+        reportDataTabs.innerHTML = '';
+        if (stacked) {
+          var kinds = document.createElement('div');
+          kinds.className = 'ranking-kind-tabs';
+          kinds.setAttribute('role', 'tablist');
+          [{ key: 'community', label: '커뮤니티' }, { key: 'report', label: '제보' }].forEach(function(def) {
+            var tab = document.createElement('button');
+            tab.type = 'button';
+            tab.className = 'ranking-kind-tab' + (def.key === kind ? ' active' : '');
+            tab.setAttribute('role', 'tab');
+            tab.setAttribute('aria-selected', def.key === kind ? 'true' : 'false');
+            tab.setAttribute('data-ranking-kind', def.key);
+            tab.textContent = def.label;
+            tab.addEventListener('click', function() {
+              if (def.key === reportDataState.leaderboardKind) return;
+              rankEvent(def.key === 'community' ? 'rank_tab_community' : 'rank_tab_report');
+              if (def.key === 'community') openLeaderboardModal(null, { kind: 'community' });
+              else openLeaderboardModal(reportDataState.leaderboardWindow || 'all');
             });
-            reportDataTabs.appendChild(btn);
+            kinds.appendChild(tab);
           });
+          reportDataTabs.appendChild(kinds);
+        }
+        var row = reportDataTabs;
+        if (stacked) {
+          row = document.createElement('div');
+          row.className = 'report-data-tab-row';
+          reportDataTabs.appendChild(row);
+        }
+        LEADERBOARD_WINDOWS.forEach(function(def) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'report-data-tab' + (def.key === activeWindow ? ' active' : '');
+          btn.textContent = def.label;
+          btn.addEventListener('click', function() {
+            openLeaderboardModal(def.key, { kind: kind });
+          });
+          row.appendChild(btn);
+        });
+      }
+
+      function openLeaderboardModal(windowKey, opts) {
+        opts = opts || {};
+        var kind = opts.kind === 'community' && communityRankOn() ? 'community' : 'report';
+        reportDataState.mode = 'leaderboard';
+        reportDataState.leaderboardKind = kind;
+        var seq = reportDataState.leaderboardSeq += 1;
+        if (kind === 'community') {
+          reportDataState.communityWindow = windowKey || reportDataState.communityWindow || communityDefaultWindow();
+        } else {
+          reportDataState.leaderboardWindow = windowKey || reportDataState.leaderboardWindow || 'all';
+        }
+        openReportDataModal('랭킹');
+        renderLeaderboardTabs();
+        var current = function() { return reportDataState.mode === 'leaderboard' && reportDataState.leaderboardSeq === seq; };
+        if (kind === 'community') {
+          fetchJson(API_BASE + '/api/community/leaderboard?window=' + encodeURIComponent(reportDataState.communityWindow))
+            .then(function(result) {
+              if (!current()) return;
+              if (!result.ok) throw new Error((result.data && result.data.error) || '랭킹을 불러오지 못했습니다.');
+              renderCommunityLeaderboard(result.data || {});
+            })
+            .catch(function(err) {
+              if (!current()) return;
+              renderReportError(err.message || '랭킹을 불러오지 못했습니다.');
+            });
+          return;
         }
         fetchJson(API_BASE + '/api/reports/leaderboard?window=' + encodeURIComponent(reportDataState.leaderboardWindow))
           .then(function(result) {
-            if (reportDataState.mode !== 'leaderboard') return;
+            if (!current()) return;
             if (!result.ok) throw new Error(result.data.error || '랭킹을 불러오지 못했습니다.');
             var items = result.data.items || [];
             if (reportDataState.leaderboardWindow === 'all') {
@@ -48097,9 +48309,88 @@
             renderLeaderboardItems(items);
           })
           .catch(function(err) {
-            if (reportDataState.mode !== 'leaderboard') return;
+            if (!current()) return;
             renderReportError(err.message || '랭킹을 불러오지 못했습니다.');
           });
+      }
+
+      function buildCommunityScoreHeaderHtml() {
+        return '<span class="leaderboard-score-head"><span>점수</span>' +
+          '<span class="report-help-trigger has-tooltip" data-tooltip-toggle="true" tabindex="0" aria-expanded="false" aria-label="점수 안내">?' +
+            '<span class="report-badge-tooltip">받은 좋아요와 댓글이 가장 큰 점수입니다. 글과 댓글은 하루에 몇 개까지만 점수가 됩니다.</span>' +
+          '</span></span>';
+      }
+
+      function buildCommunityMeHtml(me) {
+        if (!me) return '';
+        var parts = me.parts || {};
+        var score = Number(me.score || 0) || 0;
+        var chips = COMMUNITY_PART_LABELS.filter(function(pair) { return Number(parts[pair[0]] || 0); }).map(function(pair) {
+          var value = Number(parts[pair[0]] || 0);
+          return '<span class="community-rank-part' + (value < 0 ? ' minus' : '') + '"><span>' + escapeHtml(pair[1]) + '</span><b>' +
+            (value > 0 ? '+' : '') + escapeHtml(String(value)) + '</b></span>';
+        });
+        var rankText = me.rank ? escapeHtml(String(me.rank)) + '위' : '순위 밖';
+        return '<div class="community-rank-me" data-community-rank-me>' +
+          '<div class="community-rank-me-head"><span>내 순위 <b>' + rankText + '</b> · ' + escapeHtml(String(score)) + '점</span>' +
+          (chips.length ? '<button type="button" class="community-rank-me-toggle" data-community-me-toggle aria-expanded="false">점수 보기</button>' : '') +
+          '</div>' +
+          (chips.length
+            ? '<div class="community-rank-me-parts" hidden>' + chips.join('') + '</div>'
+            : '<div class="community-rank-me-hint">글을 쓰거나 댓글을 남기면 점수가 쌓입니다.</div>') +
+          '</div>';
+      }
+
+      function renderCommunityLeaderboard(data) {
+        if (!reportDataBody) return;
+        var items = Array.isArray(data.items) ? data.items : [];
+        var html;
+        if (!items.length) {
+          var canWrite = typeof boardEnabled === 'function' && boardEnabled() && boardWriteOn();
+          html = '<div class="report-empty-state community-rank-empty"><b>아직 순위가 없습니다.</b>' +
+            '<span>글을 쓰거나 댓글을 남기면 바로 오릅니다.</span>' +
+            (canWrite ? '<button type="button" class="community-rank-write-btn" data-community-rank-write>글쓰기</button>' : '') +
+            '</div>';
+        } else {
+          var currentUserId = String((authState && authState.logged_in && authState.user && authState.user.id) || '').trim();
+          var rows = items.map(function(item) {
+            var isCurrentUser = currentUserId && String(item.public_user_id || '').trim() === currentUserId;
+            return '<div class="report-table-row leaderboard' + (isCurrentUser ? ' is-current-user' : '') + '">' +
+              '<div class="report-table-cell">' + buildLeaderboardRankHtml(item.rank) + '</div>' +
+              '<div class="report-table-cell wrap">' + escapeHtml(item.nickname || '-') + '</div>' +
+              '<div class="report-table-cell"><span class="report-badge credit leaderboard-score-badge">' +
+                escapeHtml(String(Math.max(0, Number(item.score || 0) || 0))) + '</span></div>' +
+              '<div class="report-table-cell">' + escapeHtml(String(Math.max(0, Number(item.likes || 0) || 0))) + '</div>' +
+            '</div>';
+          }).join('');
+          html = renderReportRows('leaderboard', ['순위', '닉네임', { html: buildCommunityScoreHeaderHtml() }, '좋아요'], rows);
+        }
+        reportDataBody.innerHTML = html + buildCommunityMeHtml(data.me);
+        ensureReportNoteTooltipDelegation();
+      }
+
+      if (reportDataBody) {
+        reportDataBody.addEventListener('click', function(event) {
+          var target = event.target;
+          if (!target || !target.closest) return;
+          var toggle = target.closest('[data-community-me-toggle]');
+          if (toggle) {
+            var box = toggle.closest('[data-community-rank-me]');
+            var parts = box && box.querySelector('.community-rank-me-parts');
+            if (!parts) return;
+            var open = parts.hasAttribute('hidden');
+            if (open) parts.removeAttribute('hidden'); else parts.setAttribute('hidden', '');
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            toggle.textContent = open ? '접기' : '점수 보기';
+            if (open) rankEvent('rank_me_parts');
+            return;
+          }
+          if (target.closest('[data-community-rank-write]')) {
+            rankEvent('rank_empty_write');
+            closeReportDataModal();
+            if (openBoard({ user: true })) openBoardCompose(null);
+          }
+        });
       }
 
       function openMyReportsModal() {
@@ -49315,9 +49606,7 @@
         btnArrivalReport.addEventListener('click', openArrivalReportModal);
       }
       if (btnMapLeaderboard) {
-        btnMapLeaderboard.addEventListener('click', function() {
-          openLeaderboardModal(reportDataState.leaderboardWindow || 'all');
-        });
+        btnMapLeaderboard.addEventListener('click', openRankingFromButton);
       }
       if (arrivalReportCloseBtn) arrivalReportCloseBtn.addEventListener('click', closeArrivalReportModal);
       if (arrivalReportCancelBtn) arrivalReportCancelBtn.addEventListener('click', handleArrivalReportCancelAction);
@@ -49389,7 +49678,7 @@
       if (accountMenuLeaderboardBtn) {
         accountMenuLeaderboardBtn.addEventListener('click', function() {
           closeAccountMenu();
-          openLeaderboardModal(reportDataState.leaderboardWindow || 'all');
+          openRankingFromButton();
         });
       }
       if (accountMenuFavoritesBtn) {
