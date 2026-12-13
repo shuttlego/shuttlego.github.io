@@ -385,7 +385,12 @@
       window.__startShuttleAppIfReady = function() {
         if (bootState.started || !bootState.sdkReady || !bootState.domReady || typeof window.__initShuttleApp !== 'function') return;
         bootState.started = true;
-        window.__initShuttleApp();
+        try {
+          window.__initShuttleApp();
+        } finally {
+          // The app has set the first-screen buttons from the flags (or will on sg:flags).
+          if (window.__SG_EARLY_UI) window.__SG_EARLY_UI.started();
+        }
       };
       function showMapSdkLoadError() {
         var mapEl = document.getElementById('map');
@@ -407,6 +412,183 @@
       };
       script.onerror = showMapSdkLoadError;
       document.head.appendChild(script);
+    })();
+  </script>
+  <script data-sg-boot>
+    (function earlyFlagUi() {
+      // ── 스위치로 켜지는 첫 화면 버튼 미리 보이기 (switch: early_flag_ui) ──────────
+      // The bell and the board and stops buttons follow the bootstrap flags, which the app
+      // applies when it starts (after the map SDK and the app script). Until then the page
+      // showed its defaults (the notice icon, no buttons), and on a phone it changed a second
+      // or more after the first paint. With the switch on, the values those buttons need are
+      // kept here; the next visit marks <html data-sg-early> before the first paint and CSS
+      // shows them. The fresh bootstrap corrects the mark when it arrives, and it is removed
+      // once the app has started and applied the flags itself. A tap on such a button in the
+      // meantime is held (the button dims) and passed on when the app can handle it. A shared
+      // route link (/r/..., ?share=) hides the board and stops buttons, so there only the bell
+      // is shown early. With the switch off nothing is kept and the page behaves as before.
+      // The site name, the departure time and the sheet title are placeholders until the app
+      // writes them ("평일 00:00 출발"); with the switch on they stay blank until then, so the early
+      // first paint (WebKit paints sooner once the buttons show) never shows the wrong ones.
+      // Runs after the boot shim above, so the bootstrap request has already left.
+      var boot = window.__SG_BOOT;
+      if (!boot || !boot.promise) return;  // no shim (no fetch): no bootstrap flags either
+      function lsGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+      function lsSet(key, value) { try { localStorage.setItem(key, value); return true; } catch (e) { return false; } }
+      function lsDel(key) { try { localStorage.removeItem(key); } catch (e) {} }
+      function tEvent(name) { try { if (window.__sgTelemetry) window.__sgTelemetry.event(name); } catch (e) {} }
+      var EARLY_KEY = 'sg_flag_ui_v1';
+      var EARLY_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
+      var EARLY_TAP_MAX_MS = 5000;
+      var EARLY_GIVE_UP_MS = 10000;  // after the app started, without a bootstrap answer
+      var EARLY_BUTTONS = { btnMapBoard: 'board', btnMapStops: 'stops', noticeOpenBtn: 'notif', mobileNoticeOpenBtn: 'notif' };
+      var early = { tokens: null, stored: null, appliedAt: 0, settled: false, started: false, done: false, tap: null };
+      function earlyTokensOf(flags) {
+        var list = [];
+        if (flags.board) list.push('board');
+        if (flags.notifications) list.push('notif');
+        if (flags.map_stops) list.push('stops');
+        return list.join(' ');
+      }
+      var earlyShared = /^\/r\/[^/?#]+\/?$/.test(location.pathname || '') || /[?&]share=[^&]/.test(location.search || '');
+      // What this page shows early out of the stored or fresh values.
+      function earlyView(tokens) {
+        if (!earlyShared) return tokens;
+        return (' ' + tokens + ' ').indexOf(' notif ') >= 0 ? 'notif' : '';
+      }
+      function earlySet(tokens) {
+        early.tokens = tokens;
+        var root = document.documentElement;
+        if (tokens === null) root.removeAttribute('data-sg-early');
+        else root.setAttribute('data-sg-early', tokens);
+      }
+      function earlyMark(value) {
+        try { if (window.__sgTelemetry) window.__sgTelemetry.mark('flag_ui_ms', value); } catch (e) {}
+      }
+      function earlyDropTap() {
+        if (early.tap) early.tap.el.classList.remove('sg-early-pending');
+        early.tap = null;
+      }
+      // <html data-sg-early-text> hides each placeholder (visibility, so the layout stays) until
+      // the app first writes it, or 10 s after the app started. The site name is first written
+      // from the page's own one-site list, so it waits until the app has replaced that list.
+      var EARLY_TEXTS = {
+        site: ['#siteSelectTrigger .site-trigger-text', '#siteSelect option'],
+        depart: ['#departureTriggerText'],
+        title: ['#panelTitle']
+      };
+      var earlyTexts = { held: '', watching: false };
+      function earlyTextsSet(tokens) {
+        earlyTexts.held = tokens;
+        if (tokens) document.documentElement.setAttribute('data-sg-early-text', tokens);
+        else document.documentElement.removeAttribute('data-sg-early-text');
+      }
+      function earlyTextShown(name) {
+        earlyTextsSet(earlyTexts.held.split(' ').filter(function(t) { return t && t !== name; }).join(' '));
+      }
+      function earlyTextsWatch() {
+        if (earlyTexts.watching || !earlyTexts.held || document.readyState === 'loading') return;
+        earlyTexts.watching = true;
+        Object.keys(EARLY_TEXTS).forEach(function(name) {
+          var el = document.querySelector(EARLY_TEXTS[name][0]);
+          var stale = EARLY_TEXTS[name][1] ? document.querySelector(EARLY_TEXTS[name][1]) : null;
+          if (!el) { earlyTextShown(name); return; }
+          var watch = new MutationObserver(function() {
+            if (stale && stale.isConnected) return;
+            watch.disconnect();
+            earlyTextShown(name);
+          });
+          watch.observe(el, { childList: true, characterData: true, subtree: true });
+        });
+      }
+      function earlyTextsHold() {
+        if (earlyTexts.held || earlyTexts.watching || early.started || typeof MutationObserver !== 'function') return;
+        earlyTextsSet('site depart title');
+        earlyTextsWatch();
+      }
+      document.addEventListener('readystatechange', earlyTextsWatch);
+      function earlyPainted() {
+        try {
+          return performance.getEntriesByType('paint').some(function(e) { return e.name === 'first-contentful-paint'; });
+        } catch (e) { return true; }
+      }
+      (function loadEarly() {
+        var raw = lsGet(EARLY_KEY);
+        if (!raw) return;
+        try {
+          var saved = JSON.parse(raw), age = Date.now() - Number(saved && saved.at);
+          if (!(age >= 0 && age < EARLY_MAX_AGE_MS) || typeof saved.ui !== 'string') { lsDel(EARLY_KEY); return; }
+          early.stored = saved.ui;
+          early.appliedAt = (window.performance && performance.now) ? performance.now() : 0;
+          earlySet(earlyView(saved.ui));
+          earlyTextsHold();
+        } catch (e) { lsDel(EARLY_KEY); }
+      })();
+      // Ends the early state once the app has started and the flags are known: from then on
+      // the app's own button state is the only one, and a held tap goes to the app.
+      function earlyFinish(gaveUp) {
+        if (early.done || !early.settled || !early.started) return;
+        early.done = true;
+        if (!gaveUp) earlyMark();  // first mark wins: when the stored values were right, their time stays
+        if (early.tokens === null) return;
+        earlySet(null);
+        var tap = early.tap;
+        earlyDropTap();
+        if (!tap || gaveUp) return;
+        // After the app's own bootstrap handlers (the board may have opened by itself on a PC).
+        setTimeout(function() {
+          var el = tap.el;
+          if (Date.now() - tap.at > EARLY_TAP_MAX_MS || el.hidden || !el.isConnected || !el.getClientRects().length) return;
+          if (el.classList.contains('active') || el.getAttribute('aria-pressed') === 'true') return;
+          tEvent('boot_flag_ui_tap');
+          el.click();
+        }, 0);
+      }
+      function earlySettle(data, flags) {
+        var on = !!(data && flags.early_flag_ui);
+        var fresh = data ? earlyTokensOf(flags) : '';
+        if (data) {
+          if (!on) lsDel(EARLY_KEY);
+          else if (!lsSet(EARLY_KEY, JSON.stringify({ at: Date.now(), ui: fresh }))) lsDel(EARLY_KEY);
+        }
+        if (early.done) return;  // given up waiting: the app shows the flags as they come
+        early.settled = true;
+        if (early.tokens !== null || on) {
+          if (early.stored !== null && data) tEvent(early.stored === fresh ? 'boot_flag_ui_used' : 'boot_flag_ui_changed');
+          if (early.stored !== null && earlyView(early.stored) === earlyView(fresh)) earlyMark(early.appliedAt);
+          else earlyMark();
+          // First visit: blank the placeholders too, unless the browser has already shown them.
+          if (on && early.stored === null && !earlyPainted()) earlyTextsHold();
+          earlySet(earlyView(fresh));
+        }
+        earlyFinish();
+      }
+      window.__SG_EARLY_UI = {
+        started: function() {
+          early.started = true;
+          earlyFinish();
+          if (earlyTexts.held) setTimeout(function() { earlyTextsSet(''); }, EARLY_GIVE_UP_MS);
+          // A bootstrap answer that does not come must not keep the buttons up and hold taps:
+          // the page then goes back to the app's own state, as with the switch off.
+          if (!early.done) setTimeout(function() { early.settled = true; earlyFinish(true); }, EARLY_GIVE_UP_MS);
+        }
+      };
+      // Capture phase, before the app's own listeners (which exist once the app has started
+      // but may still be waiting for the flags).
+      document.addEventListener('click', function(e) {
+        if (early.tokens === null || early.done) return;
+        var el = e.target && e.target.closest ? e.target.closest('#btnMapBoard, #btnMapStops, #noticeOpenBtn, #mobileNoticeOpenBtn') : null;
+        if (!el || (' ' + early.tokens + ' ').indexOf(' ' + EARLY_BUTTONS[el.id] + ' ') < 0) { earlyDropTap(); return; }
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        earlyDropTap();
+        early.tap = { el: el, at: Date.now() };
+        el.classList.add('sg-early-pending');
+      }, true);
+      // After the shim's own handler (flags set, sg:flags sent to the app if it has started).
+      boot.promise.then(function(data) {
+        try { earlySettle(data, (data && data.flags) || {}); } catch (e) { earlySet(null); earlyTextsSet(''); }
+      });
     })();
   </script>
   <script data-sg-boot>
@@ -2210,6 +2392,16 @@
       flex: 1 1 auto;
       min-width: 0;
     }
+    .account-menu-mail-logo {
+      width: 20px;
+      height: 20px;
+      flex-shrink: 0;
+      fill: none;
+      stroke: #1e3a8a;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
     .account-menu-login-icons {
       display: inline-flex;
       align-items: center;
@@ -3151,6 +3343,154 @@
     }
     .login-provider-btn.apple .account-menu-apple-logo {
       filter: invert(1);
+    }
+    .login-provider-btn.corp {
+      background: #1e3a8a;
+      border-color: #1e3a8a;
+      color: #fff;
+    }
+    .login-provider-btn.corp:hover {
+      background: #172e6e;
+      border-color: #172e6e;
+    }
+    .login-provider-btn.corp svg {
+      width: 20px;
+      height: 20px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .corp-auth-modal {
+      max-height: calc(100vh - 24px);
+      max-height: calc(100dvh - 24px);
+      overflow-y: auto;
+    }
+    .corp-auth-view {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .corp-auth-view[hidden] {
+      display: none;
+    }
+    .corp-auth-lead {
+      margin: 0;
+      color: #334155;
+      font-size: 14px;
+      line-height: 1.55;
+      word-break: keep-all;
+    }
+    .corp-auth-label {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      color: #334155;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .corp-auth-input {
+      min-height: 44px;
+      padding: 0 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 16px;
+      font-family: inherit;
+      color: #0f172a;
+      background: #fff;
+    }
+    .corp-auth-input:focus {
+      outline: none;
+      border-color: #1e3a8a;
+      box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.15);
+    }
+    .corp-auth-code {
+      letter-spacing: 6px;
+      font-size: 20px;
+      font-weight: 800;
+      text-align: center;
+    }
+    .corp-auth-check {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      color: #334155;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .corp-auth-check input {
+      margin-top: 3px;
+    }
+    .corp-auth-check a,
+    .corp-auth-note a {
+      color: inherit;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    .corp-auth-agree {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .corp-auth-forgot {
+      align-self: flex-start;
+      padding: 0;
+      font-size: 13px;
+    }
+    .corp-auth-forgot[hidden] {
+      display: none;
+    }
+    .corp-auth-error {
+      margin: 0;
+      min-height: 0;
+      color: #dc2626;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .corp-auth-error:empty {
+      display: none;
+    }
+    .corp-auth-primary {
+      min-height: 46px;
+      border: 0;
+      border-radius: 10px;
+      background: #1e3a8a;
+      color: #fff;
+      font-size: 15px;
+      font-weight: 800;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .corp-auth-primary:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+    .corp-auth-link {
+      border: 0;
+      background: none;
+      color: #1e3a8a;
+      font-size: 14px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      padding: 6px 0;
+    }
+    .corp-auth-link:disabled {
+      color: #94a3b8;
+      cursor: default;
+    }
+    .corp-auth-note,
+    .corp-auth-points {
+      margin: 0;
+      color: #64748b;
+      font-size: 12px;
+      line-height: 1.55;
+      word-break: keep-all;
+    }
+    .corp-auth-points {
+      padding-left: 18px;
     }
     .login-progress-backdrop {
       display: none;
@@ -6152,6 +6492,19 @@
     .notice-open-btn .notif-bell-icon { display: none; }
     .notice-open-btn.is-bell svg { display: none; }
     .notice-open-btn.is-bell .notif-bell-icon { display: block; }
+    /* Switch early_flag_ui: until the app has applied the flags, <html data-sg-early> (set in the
+       boot script from the last visit's values) shows the bell and the board and stops buttons.
+       A tap held until the app can take it dims the button. */
+    html[data-sg-early~="notif"] .notice-open-btn svg { display: none; }
+    html[data-sg-early~="notif"] .notice-open-btn .notif-bell-icon { display: block; }
+    html[data-sg-early~="board"] .btn-map-board[hidden]:not(.shared-route-hidden),
+    html[data-sg-early~="stops"] .btn-map-stops[hidden]:not(.shared-route-hidden) { display: flex !important; }
+    .sg-early-pending { opacity: .6; }
+    /* Switch early_flag_ui: <html data-sg-early-text> keeps the site, departure and sheet-title
+       placeholders blank until the app writes them. */
+    html[data-sg-early-text~="site"] #siteSelectTrigger .site-trigger-text,
+    html[data-sg-early-text~="depart"] #departureTriggerText,
+    html[data-sg-early-text~="title"] #panelTitle { visibility: hidden; }
     .route-mode-profile-btn.has-notif-dot { position: relative; }
     .route-mode-profile-btn.has-notif-dot::after {
       content: ""; position: absolute; top: 6px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 2px #fff;
@@ -11884,6 +12237,7 @@
     <button type="button" class="account-menu-login-btn" id="accountMenuLoginBtn">
       <span class="account-menu-login-label">로그인하기</span>
       <span class="account-menu-login-icons" aria-hidden="true">
+        <svg class="account-menu-mail-logo" viewBox="0 0 24 24" data-auth-provider-icon="corp_email" hidden><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path></svg>
         <img class="account-menu-kakao-logo" src="/images/logo_kakao_20.svg" alt="" />
         <img class="account-menu-naver-logo" src="/images/logo_naver_20.svg" alt="" />
         <img class="account-menu-google-logo" src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" alt="" />
@@ -11950,6 +12304,10 @@
         </div>
         <input type="range" class="settings-range-slider" id="settingsMaxDistanceSlider" min="0" max="30" step="0.5" value="3" />
       </div>
+      <button type="button" class="settings-link-entry" id="settingsPasswordEntryBtn" hidden>
+        <span>비밀번호 바꾸기</span>
+        <span class="settings-consent-chevron" aria-hidden="true">&gt;</span>
+      </button>
       <button type="button" class="settings-link-entry" id="settingsNotifEntryBtn" hidden>
         <span>알림 설정</span>
         <span class="settings-consent-chevron" aria-hidden="true">&gt;</span>
@@ -13327,7 +13685,8 @@
           .replace(/&/g, '&amp;')
           .replace(/"/g, '&quot;')
           .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;');
+          .replace(/>/g, '&gt;')
+          .replace(/'/g, '&#39;');
       }
 
       function isDevHost() {
@@ -14561,8 +14920,11 @@
           accountMenuUserLine.textContent = nickname;
         }
         if (accountMenuSubLine) {
-          accountMenuSubLine.textContent = isLoggedIn ? '로그인됨' : '';
+          var loginId = isLoggedIn ? String(authState.user.login_id || '') : '';
+          accountMenuSubLine.textContent = isLoggedIn ? (loginId ? '아이디 ' + loginId : '로그인됨') : '';
         }
+        var settingsPasswordEntryBtn = document.getElementById('settingsPasswordEntryBtn');
+        if (settingsPasswordEntryBtn) settingsPasswordEntryBtn.hidden = !(isLoggedIn && authState.user.login_id);
         updateAccountMenuAvatarWithRank(null);
         if (accountMenuLoginBtn) accountMenuLoginBtn.style.display = isLoggedIn ? 'none' : '';
         var accountMenuSamsungHint = document.getElementById('accountMenuSamsungHint');
@@ -15046,7 +15408,377 @@
         startProviderLogin('apple');
       }
 
-      var authProviderAvailability = { apple: false };
+      /* corp-blind:start */
+      // Company mail signup, browser side of RFC 9474 (RSABSSA-SHA384-PSS-Deterministic).
+      // The browser makes a random token, hides it with a random factor, and has the server sign
+      // the hidden value after the mail code is checked. The server never sees the token, so the
+      // signup that later shows the token cannot be tied to the mail address. Written with
+      // BigInt() calls only (no BigInt literals) so older engines parse this script; SHA-384 is
+      // computed here because crypto.subtle is missing on plain-http pages (phone tests on a LAN).
+      var corpBlind = (function() {
+        if (typeof BigInt !== 'function') return null;
+        var B0 = BigInt(0), B1 = BigInt(1), B2 = BigInt(2), B3 = BigInt(3), B64 = BigInt(64);
+        var MASK = (B1 << B64) - B1;
+        function isqrt(n) { var x = B1 << BigInt(Math.ceil(n.toString(2).length / 2) + 1); for (;;) { var y = (x + n / x) / B2; if (y >= x) return x; x = y; } }
+        function icbrt(n) { var x = B1 << BigInt(Math.ceil(n.toString(2).length / 3) + 1); for (;;) { var y = (B2 * x + n / (x * x)) / B3; if (y >= x) return x; x = y; } }
+        var primes = [];
+        for (var c = 2; primes.length < 80; c++) { var prime = true; for (var j = 0; j < primes.length && primes[j] * primes[j] <= c; j++) { if (c % primes[j] === 0) { prime = false; break; } } if (prime) primes.push(c); }
+        // SHA-512 round constants and SHA-384 start values, derived as the standard defines them.
+        var K = primes.map(function(p) { return icbrt(BigInt(p) << BigInt(192)) & MASK; });
+        var H384 = primes.slice(8, 16).map(function(p) { return isqrt(BigInt(p) << BigInt(128)) & MASK; });
+        function rotr(x, n) { var s = BigInt(n); return ((x >> s) | (x << (B64 - s))) & MASK; }
+        function sha384(bytes) {
+          var len = bytes.length, padded = new Uint8Array(Math.ceil((len + 17) / 128) * 128);
+          padded.set(bytes); padded[len] = 0x80;
+          var bits = BigInt(len) * BigInt(8);
+          for (var i = 0; i < 16; i++) padded[padded.length - 1 - i] = Number((bits >> BigInt(8 * i)) & BigInt(255));
+          var h = H384.slice(), w = new Array(80);
+          for (var off = 0; off < padded.length; off += 128) {
+            for (var t = 0; t < 16; t++) { var v = B0; for (var k = 0; k < 8; k++) v = (v << BigInt(8)) | BigInt(padded[off + t * 8 + k]); w[t] = v; }
+            for (t = 16; t < 80; t++) {
+              var s0 = rotr(w[t - 15], 1) ^ rotr(w[t - 15], 8) ^ (w[t - 15] >> BigInt(7));
+              var s1 = rotr(w[t - 2], 19) ^ rotr(w[t - 2], 61) ^ (w[t - 2] >> BigInt(6));
+              w[t] = (w[t - 16] + s0 + w[t - 7] + s1) & MASK;
+            }
+            var a = h[0], b = h[1], cc = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+            for (t = 0; t < 80; t++) {
+              var t1 = (hh + (rotr(e, 14) ^ rotr(e, 18) ^ rotr(e, 41)) + ((e & f) ^ (~e & MASK & g)) + K[t] + w[t]) & MASK;
+              var t2 = ((rotr(a, 28) ^ rotr(a, 34) ^ rotr(a, 39)) + ((a & b) ^ (a & cc) ^ (b & cc))) & MASK;
+              hh = g; g = f; f = e; e = (d + t1) & MASK; d = cc; cc = b; b = a; a = (t1 + t2) & MASK;
+            }
+            h = [a, b, cc, d, e, f, g, hh].map(function(x, idx) { return (h[idx] + x) & MASK; });
+          }
+          return intToBytes(h.slice(0, 6).reduce(function(acc, x) { return (acc << B64) | x; }, B0), 48);
+        }
+        function concat(parts) { var n = 0; parts.forEach(function(p) { n += p.length; }); var out = new Uint8Array(n), at = 0; parts.forEach(function(p) { out.set(p, at); at += p.length; }); return out; }
+        function bytesToInt(b) { var hex = ''; for (var i = 0; i < b.length; i++) hex += (b[i] < 16 ? '0' : '') + b[i].toString(16); return hex ? BigInt('0x' + hex) : B0; }
+        function intToBytes(x, len) { var hex = x.toString(16); while (hex.length < len * 2) hex = '0' + hex; var out = new Uint8Array(len); for (var i = 0; i < len; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16); return out; }
+        function b64u(bytes) { var s = ''; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+        function unb64u(text) { var s = String(text || '').replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var bin = atob(s), out = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
+        function random(len) { var out = new Uint8Array(len); (window.crypto || window.msCrypto).getRandomValues(out); return out; }
+        function modPow(base, exp, m) { var r = B1; base %= m; while (exp > B0) { if (exp & B1) r = r * base % m; base = base * base % m; exp >>= B1; } return r; }
+        function modInv(a, m) { var t = B0, nt = B1, r = m, nr = a % m; while (nr !== B0) { var q = r / nr, tmp = t - q * nt; t = nt; nt = tmp; tmp = r - q * nr; r = nr; nr = tmp; } if (r !== B1) return null; return t < B0 ? t + m : t; }
+        function mgf1(seed, len) { var parts = [], n = 0; for (var counter = 0; n < len; counter++) { var block = sha384(concat([seed, new Uint8Array([counter >>> 24, (counter >>> 16) & 255, (counter >>> 8) & 255, counter & 255])])); parts.push(block); n += block.length; } return concat(parts).slice(0, len); }
+        function pssEncode(message, emBits) {
+          var emLen = Math.ceil(emBits / 8), salt = random(48);
+          var hash = sha384(concat([new Uint8Array(8), sha384(message), salt]));
+          var db = concat([new Uint8Array(emLen - 48 - 48 - 2), new Uint8Array([1]), salt]);
+          var mask = mgf1(hash, emLen - 49);
+          for (var i = 0; i < db.length; i++) db[i] ^= mask[i];
+          db[0] &= 0xff >> (8 * emLen - emBits);
+          return concat([db, hash, new Uint8Array([0xbc])]);
+        }
+        // -> { blinded, state } ; the state stays in the browser and turns the server's answer into a signature.
+        function blind(key) {
+          var n = bytesToInt(unb64u(key.n)), e = bytesToInt(unb64u(key.e)), len = unb64u(key.n).length;
+          var token = random(32), m = bytesToInt(pssEncode(token, n.toString(2).length - 1)), r, inv;
+          do { r = bytesToInt(random(len)) % n; inv = r > B1 ? modInv(r, n) : null; } while (!inv);
+          return {
+            blinded: b64u(intToBytes(m * modPow(r, e, n) % n, len)),
+            state: { token: b64u(token), inv: inv.toString(16), m: m.toString(16), keyId: key.id, n: key.n, e: key.e }
+          };
+        }
+        function finalize(state, blindSignature) {
+          var nBytes = unb64u(state.n), n = bytesToInt(nBytes), e = bytesToInt(unb64u(state.e));
+          var s = bytesToInt(unb64u(blindSignature)) * BigInt('0x' + state.inv) % n;
+          if (modPow(s, e, n) !== BigInt('0x' + state.m)) return null;  // the server's answer does not fit
+          return b64u(intToBytes(s, nBytes.length));
+        }
+        return { blind: blind, finalize: finalize, sha384: sha384, b64u: b64u, unb64u: unb64u };
+      })();
+      /* corp-blind:end */
+
+      // Company mail accounts (회사 메일 가입): sign up with a company mail code, then log in with an id and password.
+      // The provider entry from /api/auth/providers carries { domain, blind_key }; the button stays hidden without it.
+      var corpAuthInfo = null;
+      var corpAuthModal = null;
+      var CORP_PENDING_KEY = 'sg_corp_signup_pending';
+
+      function corpAuthReady() {
+        return !!(corpBlind && corpAuthInfo && corpAuthInfo.enabled && corpAuthInfo.domain && corpAuthInfo.blind_key);
+      }
+
+      function corpPendingToken() {
+        try {
+          var saved = JSON.parse(localStorage.getItem(CORP_PENDING_KEY) || 'null');
+          if (!saved || !saved.token || !saved.signature) return null;
+          // A token signed with another key, or older than 30 days, is of no use.
+          if (corpAuthInfo && corpAuthInfo.blind_key && saved.keyId !== corpAuthInfo.blind_key.id) return null;
+          if (!saved.at || Date.now() - saved.at > 30 * 86400000) { localStorage.removeItem(CORP_PENDING_KEY); return null; }
+          return saved;
+        } catch (e) { return null; }
+      }
+
+      function corpSavePending(value) {
+        try {
+          if (value) localStorage.setItem(CORP_PENDING_KEY, JSON.stringify(value));
+          else localStorage.removeItem(CORP_PENDING_KEY);
+        } catch (e) {}
+      }
+
+      function corpPost(path, body, withCookies) {
+        // Code requests carry no cookie, so nothing ties them to the browser that later signs up.
+        return fetchJson(API_BASE + path, {
+          method: 'POST',
+          credentials: withCookies ? 'include' : 'omit',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        }).catch(function() {
+          return { ok: false, status: 0, data: { error: '연결하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.' } };
+        });
+      }
+
+      function ensureCorpAuthModal() {
+        if (corpAuthModal && document.body.contains(corpAuthModal.backdrop)) return corpAuthModal;
+        var backdrop = document.createElement('div');
+        backdrop.className = 'favorite-login-backdrop corp-auth-backdrop';
+        backdrop.setAttribute('aria-hidden', 'true');
+        var modal = document.createElement('div');
+        modal.className = 'favorite-login-modal corp-auth-modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-label', '회사 메일 계정');
+        modal.innerHTML =
+          '<div class="favorite-login-title" data-corp="title"></div>' +
+          '<form class="corp-auth-view" data-corp-view="login" novalidate>' +
+            '<label class="corp-auth-label">아이디<input class="corp-auth-input" name="login_id" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" /></label>' +
+            '<label class="corp-auth-label">비밀번호<input class="corp-auth-input" name="password" type="password" autocomplete="current-password" maxlength="128" /></label>' +
+            '<p class="corp-auth-error" data-corp="error" role="alert"></p>' +
+            '<button type="button" class="corp-auth-link corp-auth-forgot" data-corp-go="email" data-corp="forgot" hidden>비밀번호를 잊었나요? 새로 가입하기</button>' +
+            '<button type="submit" class="corp-auth-primary">로그인</button>' +
+            '<button type="button" class="corp-auth-link" data-corp-go="email">처음이세요? <b data-corp="domain-label"></b> 메일로 가입하기</button>' +
+          '</form>' +
+          '<form class="corp-auth-view" data-corp-view="email" novalidate>' +
+            '<p class="corp-auth-lead">회사 메일로 받은 코드로 재직을 확인합니다.</p>' +
+            '<label class="corp-auth-label">회사 메일<input class="corp-auth-input" name="email" type="email" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254" /></label>' +
+            '<p class="corp-auth-error" data-corp="error" role="alert"></p>' +
+            '<button type="submit" class="corp-auth-primary">코드 받기</button>' +
+            '<ul class="corp-auth-points">' +
+              '<li>메일 주소는 코드를 보내는 데만 쓰고 저장하지 않습니다.</li>' +
+              '<li>가입한 계정과 메일 주소는 서로 연결되지 않습니다. 운영자도 누가 가입했는지 알 수 없습니다.</li>' +
+              '<li>같은 메일로는 가입한 날로부터 7일이 지나야 다시 가입할 수 있습니다.</li>' +
+              '<li>다시 가입하면 새 계정이 만들어지며, 전에 가입한 계정과 이어지지 않습니다.</li>' +
+            '</ul>' +
+            '<button type="button" class="corp-auth-link" data-corp-go="login">이미 가입했어요 · 로그인</button>' +
+          '</form>' +
+          '<form class="corp-auth-view" data-corp-view="code" novalidate>' +
+            '<p class="corp-auth-lead"><b data-corp="sent-to"></b>(으)로 6자리 코드를 보냈습니다. 메일이 안 보이면 스팸함도 확인해 주세요.</p>' +
+            '<label class="corp-auth-label">인증 코드<input class="corp-auth-input corp-auth-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" /></label>' +
+            '<p class="corp-auth-error" data-corp="error" role="alert"></p>' +
+            '<button type="submit" class="corp-auth-primary">확인</button>' +
+            '<button type="button" class="corp-auth-link" data-corp="resend">코드 다시 받기</button>' +
+          '</form>' +
+          '<form class="corp-auth-view" data-corp-view="profile" novalidate>' +
+            '<p class="corp-auth-lead">재직이 확인되었습니다. 로그인할 아이디와 비밀번호를 정해 주세요.</p>' +
+            '<label class="corp-auth-label">아이디<input class="corp-auth-input" name="login_id" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="4~20자" /></label>' +
+            '<label class="corp-auth-label">닉네임<input class="corp-auth-input" name="nickname" autocomplete="off" maxlength="20" placeholder="다른 사람에게 보이는 이름" /></label>' +
+            '<label class="corp-auth-label">비밀번호<input class="corp-auth-input" name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="10자 이상" /></label>' +
+            '<label class="corp-auth-label">비밀번호 확인<input class="corp-auth-input" name="password2" type="password" autocomplete="new-password" maxlength="128" /></label>' +
+            '<div class="corp-auth-agree">' +
+              '<label class="corp-auth-check"><input type="checkbox" name="agree_terms" /> <span><b>[필수]</b> <a href="/terms">이용약관</a>에 동의합니다.</span></label>' +
+              '<label class="corp-auth-check"><input type="checkbox" name="agree_age" /> <span><b>[필수]</b> 만 14세 이상입니다.</span></label>' +
+              '<p class="corp-auth-note">개인정보 처리 내용은 <a href="/privacy">개인정보 처리방침</a>에서 확인하세요.</p>' +
+            '</div>' +
+            '<p class="corp-auth-error" data-corp="error" role="alert"></p>' +
+            '<button type="submit" class="corp-auth-primary">가입하기</button>' +
+          '</form>' +
+          '<form class="corp-auth-view" data-corp-view="password" novalidate>' +
+            '<input type="text" name="username" autocomplete="username" hidden />' +
+            '<label class="corp-auth-label">지금 비밀번호<input class="corp-auth-input" name="current_password" type="password" autocomplete="current-password" maxlength="128" /></label>' +
+            '<label class="corp-auth-label">새 비밀번호<input class="corp-auth-input" name="new_password" type="password" autocomplete="new-password" maxlength="128" placeholder="10자 이상" /></label>' +
+            '<label class="corp-auth-label">새 비밀번호 확인<input class="corp-auth-input" name="new_password2" type="password" autocomplete="new-password" maxlength="128" /></label>' +
+            '<p class="corp-auth-error" data-corp="error" role="alert"></p>' +
+            '<button type="submit" class="corp-auth-primary">바꾸기</button>' +
+          '</form>' +
+          '<div class="favorite-login-actions"><button type="button" class="favorite-login-cancel" data-corp="close">닫기</button></div>';
+        backdrop.appendChild(modal);
+        document.body.appendChild(backdrop);
+
+        var ref = { backdrop: backdrop, modal: modal, view: '', challengeId: '', email: '', resendTimer: null, busy: false };
+        ref.title = modal.querySelector('[data-corp="title"]');
+        ref.forms = {};
+        Array.prototype.forEach.call(modal.querySelectorAll('[data-corp-view]'), function(form) {
+          ref.forms[form.getAttribute('data-corp-view')] = form;
+          form.addEventListener('submit', function(evt) { evt.preventDefault(); corpSubmit(form.getAttribute('data-corp-view')); });
+        });
+        Array.prototype.forEach.call(modal.querySelectorAll('[data-corp-go]'), function(btn) {
+          btn.addEventListener('click', function() { corpShow(btn.getAttribute('data-corp-go')); });
+        });
+        modal.querySelector('[data-corp="close"]').addEventListener('click', function() { closeCorpAuthModal(true); });
+        modal.querySelector('[data-corp="resend"]').addEventListener('click', function() { corpSendCode(ref.email); });
+        backdrop.addEventListener('click', function(evt) { if (evt.target === backdrop) closeCorpAuthModal(true); });
+        corpAuthModal = ref;
+        return ref;
+      }
+
+      function corpField(view, name) {
+        var form = corpAuthModal && corpAuthModal.forms[view];
+        return form ? form.elements[name] : null;
+      }
+
+      function corpError(view, message) {
+        var form = corpAuthModal && corpAuthModal.forms[view];
+        var node = form && form.querySelector('[data-corp="error"]');
+        if (node) node.textContent = message || '';
+      }
+
+      function corpShow(view) {
+        var ref = ensureCorpAuthModal();
+        // A verified but unused signup (e.g. the window was closed) goes straight to the last step.
+        if (view === 'email' && corpPendingToken()) view = 'profile';
+        ref.view = view;
+        var titles = { login: '회사 메일 계정 로그인', email: '회사 메일로 가입', code: '인증 코드 입력', profile: '계정 만들기', password: '비밀번호 바꾸기' };
+        ref.title.textContent = titles[view] || '';
+        var domain = corpAuthInfo && corpAuthInfo.domain ? '@' + corpAuthInfo.domain : '';
+        Array.prototype.forEach.call(ref.modal.querySelectorAll('[data-corp="domain-label"]'), function(node) { node.textContent = domain; });
+        var emailInput = corpField('email', 'email');
+        if (emailInput) emailInput.placeholder = '이름' + domain;
+        Object.keys(ref.forms).forEach(function(key) {
+          ref.forms[key].hidden = key !== view;
+          corpError(key, '');
+        });
+        var forgotLink = ref.forms.login.querySelector('[data-corp="forgot"]');
+        if (forgotLink) forgotLink.hidden = true;
+        var first = ref.forms[view] && ref.forms[view].querySelector('input:not([hidden]):not([type="checkbox"])');
+        if (first && !getAppContext().isAppWebView) setTimeout(function() { try { first.focus(); } catch (e) {} }, 30);
+      }
+
+      function openCorpAuthModal(view) {
+        var ref = ensureCorpAuthModal();
+        corpShow(view || 'login');
+        ref.backdrop.classList.add('show');
+        ref.backdrop.setAttribute('aria-hidden', 'false');
+      }
+
+      function closeCorpAuthModal(dismissed) {
+        if (!corpAuthModal) return;
+        corpAuthModal.backdrop.classList.remove('show');
+        corpAuthModal.backdrop.setAttribute('aria-hidden', 'true');
+        Object.keys(corpAuthModal.forms).forEach(function(key) {
+          Array.prototype.forEach.call(corpAuthModal.forms[key].querySelectorAll('input[type="password"]'), function(input) { input.value = ''; });
+        });
+        if (dismissed) boardClearIntent();
+      }
+
+      function corpBusy(view, on) {
+        corpAuthModal.busy = !!on;
+        var button = corpAuthModal.forms[view] && corpAuthModal.forms[view].querySelector('.corp-auth-primary');
+        if (button) button.disabled = !!on;
+      }
+
+      function corpResendCountdown(seconds) {
+        var ref = corpAuthModal, button = ref.modal.querySelector('[data-corp="resend"]');
+        if (ref.resendTimer) clearInterval(ref.resendTimer);
+        var left = Math.max(0, seconds | 0);
+        function tick() {
+          button.disabled = left > 0;
+          button.textContent = left > 0 ? '코드 다시 받기 (' + left + '초)' : '코드 다시 받기';
+          if (left <= 0) { clearInterval(ref.resendTimer); ref.resendTimer = null; }
+          left -= 1;
+        }
+        tick();
+        ref.resendTimer = setInterval(tick, 1000);
+      }
+
+      function corpSendCode(email) {
+        var ref = corpAuthModal, view = ref.view;
+        corpBusy(view, true);
+        corpError(view, '');
+        return corpPost('/api/auth/corp/code', { email: email }, false).then(function(result) {
+          corpBusy(view, false);
+          if (!result.ok) {
+            corpError(view, result.data.error || '코드를 보내지 못했습니다.');
+            if (result.status === 429 && result.data.retry_after && view === 'code') corpResendCountdown(result.data.retry_after);
+            return;
+          }
+          ref.email = email;
+          ref.challengeId = result.data.challenge_id;
+          ref.modal.querySelector('[data-corp="sent-to"]').textContent = email;
+          corpShow('code');
+          corpField('code', 'code').value = '';
+          corpResendCountdown(result.data.resend_after || 60);
+        });
+      }
+
+      function corpLoggedIn(message) {
+        closeCorpAuthModal(false);
+        if (typeof boardToast === 'function') boardToast(message);
+        return refreshAuthState();
+      }
+
+      function corpSubmit(view) {
+        var ref = corpAuthModal;
+        if (!ref || ref.busy) return;
+        var value = function(name) { var el = corpField(view, name); return el ? String(el.value || '') : ''; };
+        if (view === 'login') {
+          if (!value('login_id').trim() || !value('password')) { corpError(view, '아이디와 비밀번호를 입력해 주세요.'); return; }
+          corpBusy(view, true);
+          corpPost('/api/auth/password/login', { login_id: value('login_id').trim(), password: value('password') }, true).then(function(result) {
+            corpBusy(view, false);
+            if (!result.ok) {
+              corpError(view, result.data.error || '로그인하지 못했습니다.');
+              // A forgotten password cannot be recovered; the way back in is a new signup with the same mail.
+              var forgot = corpAuthModal.forms.login.querySelector('[data-corp="forgot"]');
+              if (forgot) forgot.hidden = result.data.code !== 'login_failed';
+              return;
+            }
+            corpLoggedIn('로그인했습니다.');
+          });
+        } else if (view === 'email') {
+          var email = value('email').trim().toLowerCase();
+          if (!email) { corpError(view, '회사 메일 주소를 입력해 주세요.'); return; }
+          if (corpAuthInfo && email.indexOf('@') < 0) email += '@' + corpAuthInfo.domain;
+          corpSendCode(email);
+        } else if (view === 'code') {
+          var code = value('code').replace(/\D/g, '');
+          if (code.length !== 6) { corpError(view, '6자리 코드를 입력해 주세요.'); return; }
+          var hidden;
+          try { hidden = corpBlind.blind(corpAuthInfo.blind_key); } catch (e) { corpError(view, '이 브라우저에서는 가입할 수 없습니다.'); return; }
+          corpBusy(view, true);
+          corpPost('/api/auth/corp/verify', { challenge_id: ref.challengeId, code: code, blinded: hidden.blinded }, false).then(function(result) {
+            corpBusy(view, false);
+            if (!result.ok) { corpError(view, result.data.error || '확인하지 못했습니다.'); return; }
+            var signature = corpBlind.finalize(hidden.state, result.data.blind_signature);
+            if (!signature) { corpError(view, '확인 값이 맞지 않습니다. 코드를 다시 받아 주세요.'); return; }
+            // Kept until the account is made, so closing the window does not waste the verification.
+            corpSavePending({ token: hidden.state.token, signature: signature, keyId: hidden.state.keyId, at: Date.now() });
+            ref.challengeId = '';
+            ref.email = '';
+            corpShow('profile');
+          });
+        } else if (view === 'profile') {
+          var pending = corpPendingToken();
+          if (!pending) { corpShow('email'); corpError('email', '인증이 만료되었습니다. 코드를 다시 받아 주세요.'); return; }
+          if (value('password') !== value('password2')) { corpError(view, '두 비밀번호가 다릅니다.'); return; }
+          if (!corpField(view, 'agree_terms').checked || !corpField(view, 'agree_age').checked) { corpError(view, '[필수] 항목에 모두 체크해 주세요.'); return; }
+          corpBusy(view, true);
+          corpPost('/api/auth/corp/signup', {
+            token: pending.token, signature: pending.signature,
+            login_id: value('login_id').trim(), nickname: value('nickname').trim(), password: value('password'),
+            agree_terms: true, agree_age: true
+          }, true).then(function(result) {
+            corpBusy(view, false);
+            if (!result.ok) {
+              var code = result.data.code;
+              if (code === 'token_spent' || code === 'token_invalid') corpSavePending(null);
+              corpError(view, result.data.error || '가입하지 못했습니다.');
+              return;
+            }
+            corpSavePending(null);
+            corpLoggedIn('가입했습니다. 다음부터는 아이디와 비밀번호로 로그인하세요.');
+          });
+        } else if (view === 'password') {
+          if (value('new_password') !== value('new_password2')) { corpError(view, '두 새 비밀번호가 다릅니다.'); return; }
+          corpBusy(view, true);
+          corpPost('/api/me/password', { current_password: value('current_password'), new_password: value('new_password') }, true).then(function(result) {
+            corpBusy(view, false);
+            if (!result.ok) { corpError(view, result.data.error || '바꾸지 못했습니다.'); return; }
+            closeCorpAuthModal(false);
+            if (typeof boardToast === 'function') boardToast('비밀번호를 바꿨습니다.');
+          });
+        }
+      }
+
+      var authProviderAvailability = { apple: false, corp_email: false };
       var authProviderAvailabilityPromise = null;
 
       function applyAuthProviderAvailability() {
@@ -15060,6 +15792,15 @@
             ''
           ).toLowerCase();
           if (!provider || !(provider in authProviderAvailability)) return;
+          if (provider === 'corp_email') {
+            // Works the same in the browser and in the apps' web views (no native login involved).
+            // An attribute, not .hidden: the menu's mail icon is an <svg>, which has no hidden property.
+            if (corpAuthReady()) node.removeAttribute('hidden');
+            else node.setAttribute('hidden', '');
+            var label = node.querySelector('[data-corp-label]');
+            if (label && corpAuthInfo && corpAuthInfo.domain) label.textContent = '@' + corpAuthInfo.domain + ' 메일로 시작하기';
+            return;
+          }
           var backendAvailable = !(provider in authProviderAvailability) || authProviderAvailability[provider] !== false;
           var nativeAvailable = !getAppContext().isAppWebView || isAndroidNativeLoginAvailable(provider);
           node.hidden = !(backendAvailable && nativeAvailable);
@@ -15078,6 +15819,7 @@
               var provider = String(item && item.provider || '').toLowerCase();
               if (!provider) return;
               authProviderAvailability[provider] = !!item.enabled;
+              if (provider === 'corp_email') corpAuthInfo = item;
             });
             applyAuthProviderAvailability();
             return authProviderAvailability;
@@ -15500,6 +16242,10 @@
           '<div class="favorite-login-body">로그인하고 더 많은 기능을 만나보세요!</div>' +
           samsungInternetHintHtmlSnippet() +
           '<div class="login-provider-list">' +
+            '<button type="button" class="login-provider-btn corp" data-login-provider="corp_email" hidden>' +
+              '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path></svg>' +
+              '<span data-corp-label="1">회사 메일로 시작하기</span>' +
+            '</button>' +
             '<button type="button" class="login-provider-btn kakao" data-login-provider="kakao">' +
               '<img class="account-menu-kakao-logo" src="/images/logo_kakao_20.svg" alt="" />' +
               '<span>카카오로 시작하기</span>' +
@@ -15551,6 +16297,10 @@
           btn.addEventListener('click', function() {
             var provider = btn.getAttribute('data-login-provider') || 'google';
             closeFavoriteLoginPromptModal();
+            if (provider === 'corp_email') {
+              openCorpAuthModal('login');
+              return;
+            }
             startProviderLogin(provider);
           });
         });
@@ -27855,9 +28605,14 @@
       }
 
       function escapeHtml(s) {
-        var div = document.createElement('div');
-        div.textContent = s;
-        return div.innerHTML;
+        // Safe in quoted attributes too (title="…"): a nickname with a quote must not open a new attribute.
+        // No table outside: this can run before the rest of the script has.
+        return String(s == null ? '' : s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
       }
 
       function formatDistance(m) {
@@ -49703,6 +50458,13 @@
       if (settingsModalCancelBtn) settingsModalCancelBtn.addEventListener('click', closeSettingsModal);
       if (settingsModalBackdrop) settingsModalBackdrop.addEventListener('click', closeSettingsModal);
       if (settingsModalSaveBtn) settingsModalSaveBtn.addEventListener('click', saveSettingsModal);
+      var settingsPasswordEntry = document.getElementById('settingsPasswordEntryBtn');
+      if (settingsPasswordEntry) {
+        settingsPasswordEntry.addEventListener('click', function() {
+          closeSettingsModal();
+          openCorpAuthModal('password');
+        });
+      }
       // One alarm-settings screen with two ways in: the gear in the inbox and this row.
       var settingsNotifEntry = document.getElementById('settingsNotifEntryBtn');
       if (settingsNotifEntry) {

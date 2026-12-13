@@ -107,6 +107,27 @@
       line-height: 1.4;
       text-align: left;
     }
+    .signup-agree {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+      color: #334155;
+      line-height: 1.5;
+    }
+    .signup-agree label {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      font-weight: 400;
+      margin: 0;
+    }
+    .signup-agree input {
+      width: auto;
+      height: auto;
+      margin: 3px 0 0;
+    }
+    .signup-agree a,
     .signup-terms-note a {
       color: inherit;
       text-decoration: underline;
@@ -145,9 +166,9 @@
         <label for="nicknameInput">닉네임 (2~20자)</label>
         <input type="text" id="nicknameInput" maxlength="20" autocomplete="nickname" />
       </div>
-      <div class="consent" id="emailConsentBox">
-        <label id="emailConsentLabel"><input type="checkbox" id="emailConsent" /> 이메일 수집 (선택)</label>
-        <div id="emailConsentHint" style="margin-top:6px; color:#64748b;"></div>
+      <div class="signup-agree">
+        <label><input type="checkbox" id="agreeTerms" /> <span><b>[필수]</b> <a href="/terms">이용약관</a>에 동의합니다.</span></label>
+        <label><input type="checkbox" id="agreeAge" /> <span><b>[필수]</b> 만 14세 이상입니다.</span></label>
       </div>
       <div class="actions signup-actions">
         <div class="signup-actions-right">
@@ -155,7 +176,7 @@
           <button type="button" class="primary" id="signupBtn">가입 완료</button>
         </div>
       </div>
-      <p class="signup-terms-note">로그인 시 <a href="/terms">이용약관</a> 및 <a href="/privacy">개인정보 처리방침</a>에 동의합니다.</p>
+      <p class="signup-terms-note">개인정보 처리 내용은 <a href="/privacy">개인정보 처리방침</a>에서 확인하세요.</p>
     </div>
   </div>
 
@@ -193,8 +214,6 @@
       var result = params.get('result') || '';
       var signupToken = params.get('signup_token') || '';
       var nicknameHint = params.get('nickname_hint') || '';
-      var emailMasked = params.get('email_masked') || '';
-      var emailAvailable = params.get('email_available') === '1';
       var title = document.getElementById('title');
       var subtitle = document.getElementById('subtitle');
       var message = document.getElementById('message');
@@ -202,10 +221,8 @@
       var nicknameInput = document.getElementById('nicknameInput');
       var signupBtn = document.getElementById('signupBtn');
       var cancelBtn = document.getElementById('cancelBtn');
-      var emailConsent = document.getElementById('emailConsent');
-      var emailConsentLabel = document.getElementById('emailConsentLabel');
-      var emailConsentHint = document.getElementById('emailConsentHint');
-      var hasProviderEmail = emailAvailable && !!emailMasked;
+      var agreeTerms = document.getElementById('agreeTerms');
+      var agreeAge = document.getElementById('agreeAge');
 
       function redirectHome(delayMs) {
         setTimeout(function() {
@@ -227,15 +244,6 @@
         message.textContent = '';
         signupFormWrap.classList.remove('hidden');
         nicknameInput.value = nicknameHint || '';
-        emailConsent.checked = false;
-        emailConsent.disabled = !hasProviderEmail;
-        if (hasProviderEmail) {
-          if (emailConsentLabel) emailConsentLabel.classList.remove('hidden');
-          emailConsentHint.textContent = '수집 가능 이메일: ' + emailMasked;
-        } else {
-          if (emailConsentLabel) emailConsentLabel.classList.add('hidden');
-          emailConsentHint.textContent = '소셜 계정에서 이메일을 제공하지 않아도 가입은 가능합니다.';
-        }
 
         cancelBtn.addEventListener('click', function() {
           location.href = '/';
@@ -247,6 +255,10 @@
             message.textContent = '닉네임은 2~20자로 입력해 주세요.';
             return;
           }
+          if (!agreeTerms.checked || !agreeAge.checked) {
+            message.textContent = '[필수] 항목에 모두 체크해 주세요.';
+            return;
+          }
           signupBtn.disabled = true;
           message.textContent = '가입을 완료하는 중입니다...';
           fetch(API_BASE + '/api/auth/signup-complete', {
@@ -256,7 +268,8 @@
             body: JSON.stringify({
               signup_token: signupToken,
               nickname: nickname,
-              email_consent: hasProviderEmail && !!emailConsent.checked
+              agree_terms: true,
+              agree_age: true
             })
           })
             .then(function(r) {
