@@ -299,7 +299,7 @@
           reads.forEach(function(item) { item.signal.addEventListener('abort',cancelIfEmpty,{once:true}); });
           gpsFetch(options.apiBase + '/api/vehicle-positions/batch', {method:'POST',credentials:'include',signal:controller.signal,
             headers:jsonHeaders(reads[0].watch.capability),
-            body:JSON.stringify({capabilities:reads.map(function(item) { return item.watch.capability; })})
+            body:JSON.stringify(withCrowdSession({capabilities:reads.map(function(item) { return item.watch.capability; })}))
           }).then(function(response) {
             if (!response.ok) throw new Error('temporary');
             return response.json();
@@ -307,6 +307,7 @@
             if (!Array.isArray(body.items) || body.items.length!==reads.length) throw new Error('temporary');
             reads.forEach(function(item,index) {
               var result = body.items[index];
+              if (result && result.data && result.data.device_poll) crowdPoll(result.data.device_poll);
               if (item.signal.aborted) item.reject(new DOMException('Cancelled','AbortError'));
               else item.resolve(new Response(JSON.stringify(result.data || {}),{status:result.status,headers:{'Content-Type':'application/json'}}));
             });
@@ -314,6 +315,17 @@
           .finally(function() { reads.forEach(function(item) { item.signal.removeEventListener('abort',cancelIfEmpty); }); });
         },0);
       });
+    }
+    // An app page may be asked by the server to fetch a route's positions; it posts the answer.
+    function crowdAgent() { return global.__sgCrowdAgent || null; }
+    function withCrowdSession(body) {
+      var agent = crowdAgent(), session = agent && agent.session ? agent.session() : '';
+      if (session) body.crowd_session = session;
+      return body;
+    }
+    function crowdPoll(offer) {
+      var agent = crowdAgent();
+      if (agent && agent.pollRoute) agent.pollRoute(offer);
     }
     var timeEpoch = 0, lastTimeSample = null;
     var diagnosticHistory = [];
@@ -776,7 +788,16 @@
         return new Promise(function(resolve) { setTimeout(resolve, 250); }).then(function() { return fetchConfig(1); });
       });
     }
-    var configPromise = fetchConfig(0)
+    // Server switch pc_live_positions off: browsers show no positions. The page's switches arrive
+    // with the bootstrap, so wait for them.
+    function allowedConfig(data) {
+      var boot = global.__SG_BOOT && global.__SG_BOOT.promise;
+      return Promise.resolve(boot ? boot.catch(function() { return null; }) : null).then(function() {
+        if (data && data.enabled && options.allowed && !options.allowed()) return Object.assign({}, data, {enabled:false});
+        return data;
+      });
+    }
+    var configPromise = fetchConfig(0).then(allowedConfig)
       .then(function(data) { config = data; observeLiveEtaPolicy(data); syncToggle(); return data; }).catch(function() { config = {}; syncToggle(); return {}; });
     function removeMap() {
       Object.keys(overlays).forEach(function(key) { overlays[key].overlay.setMap(null); });
@@ -1233,6 +1254,7 @@
       if (entry.openedAt == null) entry.openedAt = activityTime();
       if (config.initial_position || Number(config.poll_seconds) === 1) requestContext.include_initial_position = true;
       if (!config.gps_shared_snapshots || !requestContext.shared_route_token) delete requestContext.shared_route_token;
+      withCrowdSession(requestContext);
       var ready = renew ? gpsFetch(options.apiBase + '/api/vehicle-positions/watch', {
         method: 'POST', credentials: 'include', signal: signal, headers: watchHeaders,
         body: JSON.stringify(requestContext)
@@ -1251,6 +1273,7 @@
           throw new Error('cancelled');
         }
         entry.watch = watch;
+        if (watch.device_poll) crowdPoll(watch.device_poll);
         if (entry.handoff && watch.route_revision!==entry.handoff.data.route_revision) { entry.handoff=null; renderMap(); }
         entry.renewAt = Date.now() + 100000; entry.watchActiveUntil = Date.now() + 40000; entry.etag = ''; return watch;
       }) : Promise.resolve(entry.watch);

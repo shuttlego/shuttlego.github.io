@@ -8977,6 +8977,20 @@
       background: #f1f5f9;
       color: #64748b;
     }
+    .route-vehicle-app-open { margin-left: 8px; border: 1px solid #2f6fed; color: #2f6fed; background: #fff;
+      border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .app-open-prompt { position: fixed; inset: 0; z-index: 100000; }
+    .app-open-prompt-backdrop { position: absolute; inset: 0; background: rgba(15, 23, 42, 0.45); }
+    .app-open-prompt-sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff;
+      border-radius: 18px 18px 0 0; padding: 22px 20px calc(18px + env(safe-area-inset-bottom)); display: flex;
+      flex-direction: column; gap: 10px; box-shadow: 0 -8px 30px rgba(15, 23, 42, 0.18); }
+    .app-open-prompt-title { font-size: 18px; font-weight: 700; color: #111827; }
+    .app-open-prompt-text { font-size: 14px; color: #4b5563; line-height: 1.5; margin-bottom: 6px; }
+    .app-open-prompt-primary { border: 0; border-radius: 12px; background: #2f6fed; color: #fff; font-size: 16px;
+      font-weight: 700; padding: 14px; cursor: pointer; }
+    .app-open-prompt-secondary { border: 1px solid #d1d5db; border-radius: 12px; background: #fff; color: #374151;
+      font-size: 15px; padding: 12px; cursor: pointer; }
+    .app-open-prompt-hint { font-size: 12px; color: #9ca3af; text-align: center; }
     .route-vehicle-loading {
       color: #64748b;
     }
@@ -12667,7 +12681,7 @@
        scripts had as parser-blocking tags (browsers fetch deferred scripts last). -->
   <script defer fetchpriority="high" src="ads.js?v=5"></script>
   <script defer fetchpriority="high" src="gps-network.js?v=3"></script>
-  <script defer fetchpriority="high" src="vehicle-positions.js?v=31"></script>
+  <script defer fetchpriority="high" src="vehicle-positions.js?v=32"></script>
   <script>
     window.__initShuttleApp = function() {
       try { if (window.__sgTelemetry) window.__sgTelemetry.mark('boot_ready_ms'); } catch (e) {}
@@ -13916,6 +13930,383 @@
         window.__SHUTTLE_APP_CAPABILITIES = capabilities;
         return capabilities;
       }
+
+      // ── App tasks (server switch) ──
+      var crowdAgent = (function() {
+        var state = {
+          session: '', sessionAt: 0, opening: null, limits: null, loopTimer: 0, running: false,
+          stopped: false, refused: false, network: '', callbacks: {}, seq: 0, failedCustomers: {},
+          queue: [], active: 0, lastCallAt: 0
+        };
+        var SESSION_REUSE_MS = 25 * 60 * 1000;
+
+        function flags() { return window.__SG_FLAGS || {}; }
+        function isAppPage() {
+          var platform = getAppContext().platform;
+          return platform === 'android' || platform === 'ios';
+        }
+        function nativeReady() {
+          if (!isAppPage()) return false;
+          if (!hasNativeBridgeMethod('uvisRequest') || !hasNativeBridgeMethod('crowdAttest')) return false;
+          try {
+            var caps = getNativeBridge().uvisCapabilities ? getNativeBridge().uvisCapabilities() : null;
+            if (typeof caps === 'string') caps = JSON.parse(caps);
+            return !caps || Number(caps.version || 0) >= 1;
+          } catch (e) {
+            return false;
+          }
+        }
+        function enabled() {
+          return !!flags().crowd_collect && !state.refused && nativeReady();
+        }
+        function visible() { return document.visibilityState !== 'hidden'; }
+
+        function nativeCall(name, payload, timeoutMs) {
+          return new Promise(function(resolve) {
+            var id = 'cw' + Date.now().toString(36) + '_' + (++state.seq);
+            var timer = window.setTimeout(function() {
+              if (!state.callbacks[id]) return;
+              delete state.callbacks[id];
+              resolve({ ok: false, error: 'timeout' });
+            }, timeoutMs || 45000);
+            state.callbacks[id] = function(result) {
+              window.clearTimeout(timer);
+              delete state.callbacks[id];
+              resolve(result || { ok: false, error: 'empty' });
+            };
+            try {
+              getNativeBridge()[name](id, JSON.stringify(payload || {}));
+            } catch (e) {
+              window.clearTimeout(timer);
+              delete state.callbacks[id];
+              resolve({ ok: false, error: 'bridge' });
+            }
+          });
+        }
+        function deliver(id, result) {
+          var callback = state.callbacks[String(id || '')];
+          if (!callback) return;
+          if (typeof result === 'string') {
+            try { result = JSON.parse(result); } catch (e) { result = { ok: false, error: 'parse' }; }
+          }
+          callback(result);
+        }
+        // Native → page. Android calls these with evaluateJavascript, iOS with the same names.
+        window.__sgUvis = deliver;
+        window.__sgCrowdAttest = deliver;
+
+        function post(path, body) {
+          return fetchJson(API_BASE + path, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'text/plain' },
+            body: JSON.stringify(body)
+          });
+        }
+
+        function openSession(force) {
+          if (!force && state.session && Date.now() - state.sessionAt < SESSION_REUSE_MS) {
+            return Promise.resolve(state.session);
+          }
+          if (state.opening) return state.opening;
+          var attestOnce = function(forceAttest) {
+            return fetchJson(API_BASE + '/api/crowd/challenge', { credentials: 'include' }).then(function(r) {
+              if (!r.ok || !r.data.challenge) throw new Error('challenge');
+              return nativeCall('crowdAttest', { challenge: r.data.challenge, force_attest: !!forceAttest }, 30000);
+            }).then(function(proof) {
+              var body = Object.assign({}, proof || {}, { app_build: getAndroidWebViewClientBuild() });
+              delete body.ok;
+              return post('/api/crowd/session', body);
+            });
+          };
+          state.opening = attestOnce(false).then(function(r) {
+            if (r.status === 409 && r.data && r.data.error === 'need_attestation') return attestOnce(true);
+            return r;
+          }).then(function(r) {
+            state.opening = null;
+            if (!r.ok || !r.data.collect) {
+              // Not enabled for this device: read only.
+              state.refused = true;
+              return '';
+            }
+            state.session = String(r.data.session || '');
+            state.sessionAt = Date.now();
+            state.limits = r.data.limits || null;
+            return state.session;
+          }).catch(function() {
+            state.opening = null;
+            return '';
+          });
+          return state.opening;
+        }
+
+        function limits() {
+          var value = state.limits || {};
+          return {
+            rate: Math.max(1, Math.min(3, Number(value.rate_per_sec || 1))),
+            concurrency: Math.max(1, Math.min(2, Number(value.concurrency || 1)))
+          };
+        }
+
+        // One request through the app, paced by the server's limits.
+        function runCall(task, call) {
+          var customer = String(call.customer || task.customer || '');
+          if (customer && state.failedCustomers[customer]) {
+            return Promise.resolve({ ok: false, called: false, error: 'customer_resting' });
+          }
+          return new Promise(function(resolve) {
+            state.queue.push({ resolve: resolve, task: task, call: call, customer: customer });
+            pump();
+          }).then(function(result) {
+            if (result && result.network) state.network = String(result.network);
+            var status = Number(result && result.http_status || 0);
+            if (customer && result && !result.ok && (status >= 500 || result.error === 'timeout' || result.error === 'network')) {
+              state.failedCustomers[customer] = true;  // rests for this session
+            }
+            return result;
+          });
+        }
+        function pump() {
+          var limit = limits();
+          if (!state.queue.length || state.active >= limit.concurrency) return;
+          var wait = Math.max(0, state.lastCallAt + 1000 / limit.rate - Date.now());
+          if (wait > 0) { window.setTimeout(pump, wait); return; }
+          if (!visible()) { window.setTimeout(pump, 1000); return; }
+          var item = state.queue.shift();
+          state.active += 1;
+          state.lastCallAt = Date.now();
+          nativeCall('uvisRequest', {
+            method: item.call.method, customer: item.customer, params: item.call.args || {},
+            fresh_login: item.task.kind === 'site_probe', rate_per_sec: limit.rate, concurrency: limit.concurrency
+          }, 70000).then(function(result) {
+            state.active -= 1;
+            item.resolve(result || { ok: false });
+            pump();
+          });
+          pump();
+        }
+
+        function runTask(task) {
+          var answers = [];
+          var login = {};
+          var loginCalls = 0;
+          var calls = Array.isArray(task.calls) ? task.calls : [];
+          return calls.reduce(function(chain, call) {
+            return chain.then(function() {
+              return runCall(task, call).then(function(result) {
+                result = result || {};
+                if (result.login && typeof result.login === 'object') {
+                  login[String(call.customer || task.customer || '')] = result.login;
+                }
+                loginCalls += Number(result.login_calls || 0);
+                answers.push({
+                  ok: !!result.ok, called: result.called !== false && !!(result.ok || result.http_status),
+                  bytes: Number(result.bytes || 0), body: result.body, body_gz: result.body_gz,
+                  http_status: Number(result.http_status || 0), error: result.error ? String(result.error) : undefined
+                });
+              });
+            });
+          }, Promise.resolve()).then(function() {
+            return { id: task.id, answers: answers, login: login, login_calls: loginCalls };
+          });
+        }
+
+        // Runs tasks and posts their answers; follow-up tasks from the server run the same way.
+        function runAndReport(tasks) {
+          if (!tasks || !tasks.length) return Promise.resolve(null);
+          return Promise.all(tasks.map(runTask)).then(function(results) {
+            return post('/api/crowd/results', {
+              session: state.session, network: state.network || 'cell', results: results
+            });
+          }).then(function(r) {
+            if (r.status === 401) { state.session = ''; return null; }
+            var more = r.ok && Array.isArray(r.data.tasks) ? r.data.tasks : [];
+            return more.length ? runAndReport(more) : r.data;
+          });
+        }
+
+        function loop() {
+          state.loopTimer = 0;
+          if (!enabled() || state.stopped || !visible()) { state.running = false; return; }
+          state.running = true;
+          openSession(false).then(function(session) {
+            if (!session) { state.running = false; return null; }
+            return post('/api/crowd/tasks', { session: session, network: state.network || 'cell', max: 10 })
+              .then(function(r) {
+                if (r.status === 401) { state.session = ''; return { next_poll_seconds: 1 }; }
+                if (!r.ok) return { next_poll_seconds: 60 };
+                var tasks = Array.isArray(r.data.tasks) ? r.data.tasks : [];
+                return runAndReport(tasks).then(function() { return r.data; });
+              });
+          }).then(function(data) {
+            if (!state.running) return;
+            var wait = Math.max(1, Math.min(600, Number(data && data.next_poll_seconds || 30)));
+            schedule(wait * 1000);
+          }).catch(function() {
+            schedule(60000);
+          });
+        }
+        function schedule(ms) {
+          if (state.loopTimer) window.clearTimeout(state.loopTimer);
+          state.loopTimer = window.setTimeout(loop, ms);
+        }
+
+        function start() {
+          if (state.running || state.loopTimer || !enabled()) return;
+          // Starts after the first screen so it never delays the user's own search.
+          schedule(1500);
+        }
+        document.addEventListener('visibilitychange', function() {
+          if (visible()) {
+            state.failedCustomers = {};
+            start();
+          } else if (state.loopTimer) {
+            window.clearTimeout(state.loopTimer);
+            state.loopTimer = 0;
+            state.running = false;
+          }
+        });
+
+        // A task the server handed to this page with its own request (vehicle assignments).
+        function runInline(task) {
+          if (!enabled() || !state.session || !task) return Promise.resolve(null);
+          return runAndReport([task]);
+        }
+
+        // Live positions the server asked this page to fetch (device_poll in watch/batch answers).
+        var polls = {};
+        function pollRoute(offer, onAnswer) {
+          if (!offer || !offer.target_id || !enabled() || !state.session) return;
+          var key = String(offer.target_id);
+          if (polls[key]) { polls[key].until = Date.now() + Number(offer.lease_seconds || 20) * 1000; return; }
+          var entry = polls[key] = { until: Date.now() + Number(offer.lease_seconds || 20) * 1000, timer: 0 };
+          var interval = Math.max(5, Number(offer.interval_seconds || 30)) * 1000;
+          function tick() {
+            entry.timer = 0;
+            if (!visible() || !state.session || Date.now() > entry.until) { delete polls[key]; return; }
+            runCall({ customer: offer.customer, kind: 'position' }, { method: 'RouteCarLocation', args: { route: offer.route } })
+              .then(function(result) {
+                result = result || {};
+                return post('/api/vehicle-positions/device-result', {
+                  session: state.session, target_id: key, customer: offer.customer, ok: !!result.ok,
+                  body: result.body, body_gz: result.body_gz, bytes: Number(result.bytes || 0),
+                  network: result.network || state.network || 'cell'
+                });
+              }).then(function(r) {
+                if (r && r.ok && r.data && r.data.stop) { delete polls[key]; return; }
+                if (r && r.ok && r.data && r.data.accepted) {
+                  entry.until = Math.max(entry.until, Date.now() + interval * 4);
+                  if (typeof onAnswer === 'function') onAnswer();
+                }
+                entry.timer = window.setTimeout(tick, interval);
+              }).catch(function() {
+                entry.timer = window.setTimeout(tick, interval);
+              });
+          }
+          tick();
+        }
+
+        return {
+          start: start,
+          enabled: enabled,
+          session: function() { return enabled() ? state.session : ''; },
+          ensureSession: function() { return enabled() ? openSession(false) : Promise.resolve(''); },
+          runInline: runInline,
+          pollRoute: pollRoute,
+          isAppPage: isAppPage
+        };
+      })();
+      window.__sgCrowdAgent = crowdAgent;
+      window.addEventListener('sg:flags', function() { crowdAgent.start(); });
+      if (window.__SG_FLAGS) crowdAgent.start();
+
+      // ── Open in the app (server switch app_open_prompt) ──
+      // Mobile browsers see live positions and vehicles only in the app, so they are offered it once
+      // the first screen is drawn: every time for a shared route or board link, otherwise once a day.
+      var APP_STORE_URL = 'https://apps.apple.com/kr/app/id6793066543';
+      var PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.shuttlego.app';
+      var APP_PROMPT_SNOOZE_KEY = 'sg_app_prompt_until';
+      // The page replaces a shared link's address with "/" once it opens; remember what came in.
+      var appPromptEntryPath = String(location.pathname || '/');
+      var appPromptEntryToken = parseShareTokenFromLocation();
+      function isMobileBrowserForAppPrompt() {
+        if (crowdAgent.isAppPage()) return false;
+        return /Android|iPhone|iPod/i.test(String(navigator.userAgent || ''));
+      }
+      function appLinkPath() {
+        return /^\/(r|share|b)\//.test(appPromptEntryPath) ? appPromptEntryPath : '';
+      }
+      function openInApp() {
+        var token = appPromptEntryToken;
+        var path = appLinkPath();
+        var boardPath = path.indexOf('/b/') === 0 ? path : '';
+        if (/Android/i.test(String(navigator.userAgent || ''))) {
+          var target = token ? 'share/' + encodeURIComponent(token)
+            : (boardPath ? 'share?path=' + encodeURIComponent(boardPath) : 'share');
+          location.href = 'intent://' + target + '#Intent;scheme=shuttlego;package=com.shuttlego.app;S.browser_fallback_url=' +
+            encodeURIComponent(PLAY_STORE_URL) + ';end';
+          return;
+        }
+        var left = false;
+        var onHide = function() { if (document.visibilityState === 'hidden') left = true; };
+        document.addEventListener('visibilitychange', onHide);
+        window.setTimeout(function() {
+          document.removeEventListener('visibilitychange', onHide);
+          if (!left && document.visibilityState === 'visible') location.href = APP_STORE_URL;
+        }, 1500);
+        location.href = token ? 'shuttlego://r/' + encodeURIComponent(token)
+          : (boardPath ? 'shuttlego://share?path=' + encodeURIComponent(boardPath) : 'shuttlego://share');
+      }
+      function closeAppPrompt(sheet, snooze) {
+        if (snooze) {
+          try { localStorage.setItem(APP_PROMPT_SNOOZE_KEY, String(Date.now() + 24 * 3600 * 1000)); } catch (e) {}
+        }
+        if (sheet && sheet.parentNode) sheet.parentNode.removeChild(sheet);
+      }
+      function showAppPrompt() {
+        if (document.getElementById('appOpenPrompt')) return;
+        var wrap = document.createElement('div');
+        wrap.id = 'appOpenPrompt';
+        wrap.className = 'app-open-prompt';
+        wrap.innerHTML =
+          '<div class="app-open-prompt-backdrop" data-app-prompt-close="1"></div>' +
+          '<div class="app-open-prompt-sheet" role="dialog" aria-modal="true" aria-labelledby="appOpenPromptTitle">' +
+            '<div class="app-open-prompt-title" id="appOpenPromptTitle">셔틀Go 앱에서 열기</div>' +
+            '<div class="app-open-prompt-text">실시간 버스 위치와 배차 정보는 앱에서 볼 수 있어요.</div>' +
+            '<button type="button" class="app-open-prompt-primary" data-app-open="1">앱으로 열기</button>' +
+            '<button type="button" class="app-open-prompt-secondary" data-app-prompt-close="1">모바일 웹으로 계속</button>' +
+            '<div class="app-open-prompt-hint">앱이 없으면 설치 화면으로 이동해요.</div>' +
+          '</div>';
+        document.body.appendChild(wrap);
+        wrap.addEventListener('click', function(event) {
+          if (event.target.closest('[data-app-prompt-close]')) closeAppPrompt(wrap, true);
+        });
+        var primary = wrap.querySelector('.app-open-prompt-primary');
+        if (primary) primary.focus();
+      }
+      function maybeShowAppPrompt() {
+        var flags = window.__SG_FLAGS || {};
+        if (!flags.app_open_prompt || !isMobileBrowserForAppPrompt()) return;
+        if (!appLinkPath()) {
+          var until = 0;
+          try { until = Number(localStorage.getItem(APP_PROMPT_SNOOZE_KEY) || 0); } catch (e) {}
+          if (until > Date.now()) return;
+        }
+        window.setTimeout(showAppPrompt, 800);
+      }
+      document.addEventListener('click', function(event) {
+        var button = event.target && event.target.closest ? event.target.closest('[data-app-open]') : null;
+        if (!button) return;
+        event.preventDefault();
+        openInApp();
+      });
+      document.addEventListener('keydown', function(event) {
+        if (event.key !== 'Escape') return;
+        var sheet = document.getElementById('appOpenPrompt');
+        if (sheet) closeAppPrompt(sheet, true);
+      });
+      window.addEventListener('sg:flags', maybeShowAppPrompt);
+      if (window.__SG_FLAGS) maybeShowAppPrompt();
 
       function isAndroidWebViewClient() {
         var platform = getAppContext().platform;
@@ -42470,6 +42861,15 @@
         return String(Number(parts[1])) + '/' + String(Number(parts[2])) + '(' + weekdays[parsed.getDay()] + ')';
       }
 
+      function appOnlyLabel() {
+        return '모바일 앱에서 확인';
+      }
+      // Mobile browsers get a button that opens the app; PCs only the label.
+      function appOnlyActionHtml() {
+        if (!isMobileBrowserForAppPrompt()) return '';
+        return '<button type="button" class="route-vehicle-app-open" data-app-open="1">앱으로 열기</button>';
+      }
+
       function buildVehicleAssignmentInfoHtml(info, fallbackOperator) {
         var payload = info && typeof info === 'object' ? info : null;
         var state = String(payload && payload.state || '').trim();
@@ -42517,6 +42917,15 @@
         }
         if (state === 'unsupported') {
           return cleanFallback ? escapeHtml(cleanFallback) : '';
+        }
+        if (state === 'app_only') {
+          // Only the app fetches vehicles; browsers read the stored answer.
+          var appParts = staticCompanies.length === 1 ? [staticCompanies[0]] : [];
+          return '<div class="route-vehicle-title">' + escapeHtml(title) + '</div>' +
+            '<div class="route-vehicle-row">' + escapeHtml(appParts.join(' · ') || '배차 정보') +
+              '<span class="route-vehicle-status is-muted">' + escapeHtml(appOnlyLabel()) + '</span>' +
+              appOnlyActionHtml() +
+            '</div>';
         }
         if (state === 'not_assigned' || state === 'unavailable' || state === 'unsupported_date') {
           var unknownParts = staticCompanies.length === 1 ? [staticCompanies[0]] : [];
@@ -42640,24 +43049,43 @@
         });
       }
 
+      // A browser waits up to crowd_pc_wait_seconds for a near departure; everyone else waits 45 s as before.
+      function vehicleAssignmentWaitLimitMs() {
+        var flags = window.__SG_FLAGS || {};
+        if (!flags.crowd_collect || crowdAgent.isAppPage()) return 45000;
+        var seconds = Number(flags.crowd_pc_wait_seconds || 0);
+        return isFinite(seconds) && seconds > 45 ? Math.min(600, seconds) * 1000 : 45000;
+      }
+
       function pollVehicleAssignmentTargets(targets, attempt) {
         var activeTargets = (Array.isArray(targets) ? targets : []).filter(function(target) {
           var entry = vehicleAssignmentCache.get(target.key);
           return !!(entry && entry.pending);
         });
         if (!activeTargets.length) return;
+        // An app page runs its own lookups, so it opens its session before the first lookup.
+        if (crowdAgent.enabled() && !crowdAgent.session() && !targets.__crowdWaited) {
+          targets.__crowdWaited = true;
+          crowdAgent.ensureSession().then(function() { pollVehicleAssignmentTargets(targets, attempt); });
+          return;
+        }
+        var crowdSession = crowdAgent.session();
+        var requestBody = {
+          items: activeTargets.map(function(target) {
+            return {
+              route_id: target.route_id,
+              day_type: target.day_type,
+              departure_time: target.departure_time
+            };
+          })
+        };
+        if (crowdSession) requestBody.crowd_session = crowdSession;
+        else if (crowdAgent.isAppPage()) requestBody.app_page = true;
+        var waitLimitMs = vehicleAssignmentWaitLimitMs();
         fetchJson(API_BASE + '/api/route-vehicle-assignments/batch', {
           method: 'POST',
           headers: { 'Content-Type': simpleJsonContentType() },
-          body: JSON.stringify({
-            items: activeTargets.map(function(target) {
-              return {
-                route_id: target.route_id,
-                day_type: target.day_type,
-                departure_time: target.departure_time
-              };
-            })
-          })
+          body: JSON.stringify(requestBody)
         }).then(function(result) {
           var supported = !!(result.ok && result.data && result.data.enabled !== false);
           var rows = supported && Array.isArray(result.data.items) ? result.data.items : [];
@@ -42667,6 +43095,14 @@
           rows.forEach(function(item) {
             var key = vehicleAssignmentRequestKey(item.route_id, item.day_type, item.departure_time);
             if (key) byKey[key] = item;
+            if (item && item.device_task) {
+              // This device fetches the vehicles itself; the next poll reads the stored answer.
+              crowdAgent.runInline(item.device_task).then(function() {
+                pollVehicleAssignmentTargets(activeTargets.filter(function(target) {
+                  return target.key === key;
+                }), Number(attempt || 0) + 1);
+              });
+            }
           });
           activeTargets.forEach(function(target) {
             var entry = vehicleAssignmentCache.get(target.key);
@@ -42674,7 +43110,13 @@
             var elapsed = Date.now() - Number(entry.startedAt || Date.now());
             var item = byKey[target.key] || null;
             var state = String(item && item.state || '').trim();
-            if (supported && state === 'loading' && elapsed < 45000) {
+            if (item && item.device_task) return;  // continues once this device's answer is in
+            if (supported && state === 'loading' && elapsed >= waitLimitMs && waitLimitMs > 45000) {
+              // Browsers wait; past the wait, the label points to the app.
+              finishVehicleAssignmentTarget(target, Object.assign({}, item, { state: 'app_only' }));
+              return;
+            }
+            if (supported && state === 'loading' && elapsed < waitLimitMs) {
               var requestedDelay = Number(item.poll_after_ms || 0);
               if (isFinite(requestedDelay) && requestedDelay > 0) {
                 nextDelay = Math.max(nextDelay, Math.min(3000, requestedDelay));
@@ -42704,7 +43146,7 @@
             var entry = vehicleAssignmentCache.get(target.key);
             if (!entry || !entry.pending) return;
             var elapsed = Date.now() - Number(entry.startedAt || Date.now());
-            if (elapsed < 45000) {
+            if (elapsed < waitLimitMs) {
               retryTargets.push(target);
               return;
             }
@@ -45295,7 +45737,8 @@
 
       function parseShareTokenFromLocation() {
         var path = String(location.pathname || '').trim();
-        var match = path.match(/^\/r\/([^/?#]+)\/?$/);
+        // /share/<token> is what the Android app opened before it used /r/ (Cloudflare serves the page).
+        var match = path.match(/^\/(?:r|share)\/([^/?#]+)\/?$/);
         if (match && match[1]) {
           try {
             return decodeURIComponent(match[1]);
@@ -50568,6 +51011,10 @@
       }
       if (window.ShuttleVehiclePositions) {
         liveVehicleController = window.ShuttleVehiclePositions.start({ apiBase: API_BASE, zIndex: ROUTE_OVERLAY_LAYERS.vehicle,
+          allowed: function() {
+            var flags = window.__SG_FLAGS || {};
+            return flags.pc_live_positions !== false || crowdAgent.isAppPage();
+          },
           getMap: function() { return map; }, getMapContainer: function() { return mapContainer; },
           onSelectDeparture: selectRouteDepartureFromVehicle,
           canSelectDeparture: function(selection) {
