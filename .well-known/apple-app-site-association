@@ -4,7 +4,8 @@
       {
         "appIDs": ["3863G6482Y.com.shuttlego.ios"],
         "components": [
-          { "/": "/b/*", "comment": "Board posts and comments" }
+          { "/": "/b/*", "comment": "Board posts and comments" },
+          { "/": "/r/*", "comment": "Shared routes" }
         ]
       }
     ]
