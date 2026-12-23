@@ -10,7 +10,7 @@
       // Client telemetry (errors + a few timings). Runs first so early errors are kept.
       // Sent with sendBeacon as text/plain (no CORS preflight). See client_telemetry.py.
       (function() {
-        var T = window.__sgTelemetry = { route: 'home', errors: {}, errorCount: 0, timings: {}, sentTimings: {}, events: {}, calls: [], flags: null, sent: false, timer: null };
+        var T = window.__sgTelemetry = { route: 'home', errors: {}, errorCount: 0, errorKinds: {}, errorReports: 0, timings: {}, sentTimings: {}, events: {}, calls: [], flags: null, sent: false, timer: null };
         var timingSample = Math.random() * 100;
         function api() { var env = window.__SHUTTLE_ENV; return env && env.API_BASE ? env.API_BASE : ''; }
         function flagOn(name, fallback) { return T.flags && (name in T.flags) ? T.flags[name] : fallback; }
@@ -49,11 +49,15 @@
         };
         T.error = function(kind, msg, src, line) {
           if (!flagOn('telemetry_errors', true)) return;
+          // A page stuck in an error loop says so five times, then stays quiet until it is loaded again.
+          if (T.errorReports >= 5) return;
           var key = kind + '|' + String(msg || '').slice(0, 160) + '|' + String(src || '').slice(-80) + '|' + (line || 0);
           if (T.errors[key]) { T.errors[key].count++; return; }
           if (T.errorCount >= 20) return;
           T.errorCount++;
-          T.errors[key] = { kind: kind, msg: String(msg || '').slice(0, 200), src: String(src || '').slice(-120), line: line || 0, count: 1 };
+          var item = T.errors[key] = { kind: kind, msg: String(msg || '').slice(0, 200), src: String(src || '').slice(-120), line: line || 0, count: 1 };
+          // The first error of a kind since the page loaded: the server counts pages with it, not errors.
+          if (!T.errorKinds[kind]) { T.errorKinds[kind] = true; item.first = 1; }
           if (!T.timer) T.timer = setTimeout(function() { T.timer = null; T.flush(false); }, 5000);
         };
         T.flush = function(final) {
@@ -84,6 +88,7 @@
           var body = { v: 1, route: T.route, build: window.__SG_BUILD || 'src', visit: visit, flags: flags, errors: errs, timings: sendTimings ? T.timings : late, events: T.events };
           if (calls.length) body.calls = calls;
           try { navigator.sendBeacon(base + '/api/client-telemetry', new Blob([JSON.stringify(body)], { type: 'text/plain' })); } catch (e) {}
+          if (errs.length) T.errorReports++;
           T.errors = {}; T.errorCount = 0; T.events = {};
           if (sendTimings || hasLate) { T.sent = true; Object.keys(body.timings).forEach(function(k) { T.sentTimings[k] = true; }); }
           if (calls.length) { T.calls = []; callCount = {}; }
