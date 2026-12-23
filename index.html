@@ -13201,7 +13201,8 @@
         gimpo_gold: '#957326',
         gyeongchun: '#007A62',
         gyeonggang: '#0B318F',
-        seohae: '#5EAC41'
+        seohae: '#5EAC41',
+        gtx_a: '#9A6292'
       };
       var SHUTTLE_ROUTE_BUS_OUTER_COLOR = '#0b3f8c';
       var SHUTTLE_ROUTE_BUS_INNER_COLOR = '#1f78ff';
@@ -13261,7 +13262,8 @@
           if (text.indexOf('경의중앙') >= 0) return 'gyeongui_jungang';
           if (text.indexOf('인천1호선') >= 0 || text === '인천1') return 'incheon1';
           if (text.indexOf('인천2호선') >= 0 || text === '인천2') return 'incheon2';
-          if (text.indexOf('공항철도') >= 0 || text === 'arex') return 'airport';
+          if (text.indexOf('공항철도') >= 0 || text === '공항' || text === 'arex') return 'airport';
+          if (text.indexOf('gtxa') >= 0) return 'gtx_a';
           if (text.indexOf('우이신설') >= 0) return 'ui_sinseol';
           if (text.indexOf('신림선') >= 0 || text === '신림') return 'sillim';
           if (text.indexOf('의정부경전철') >= 0 || text === '의정부') return 'uijeongbu';
@@ -36200,6 +36202,35 @@
           : Number.MAX_SAFE_INTEGER;
       }
 
+      // A stop a few steps away is left out of the automatic transit lookup: transit cannot beat a walk
+      // of three minutes. In 22 days of production lookups (13,212) the page never chose transit over a
+      // walk that short (0 of 1,118), while from four minutes up it sometimes did, so the limit stays at
+      // three. Both must hold: a walking time the page already has of 3 minutes or less, and under 500 m
+      // in a straight line (a walking time that short over a longer distance is not trusted). A walking
+      // time that is not known is never "near". The "대중교통" button still asks when it is pressed.
+      var TRANSIT_AUTO_SKIP_STRAIGHT_M = 500;
+      var TRANSIT_AUTO_SKIP_WALK_MIN = 3;
+      function isWalkNearForAutoTransit(fromPos, toPos, walkMinutes) {
+        var straightM = haversineDistanceMeters(fromPos, toPos);
+        if (!isFinite(straightM) || !(straightM < TRANSIT_AUTO_SKIP_STRAIGHT_M)) return false;
+        if (walkMinutes == null || !isFinite(Number(walkMinutes))) return false;
+        return Number(walkMinutes) >= 0 && Number(walkMinutes) <= TRANSIT_AUTO_SKIP_WALK_MIN;
+      }
+      // The walking minutes inside a walk-and-shuttle summary; null for anything else.
+      function getRouteSummaryWalkMinutes(summary, isDepart) {
+        if (!summary || summary.has_eta !== true) return null;
+        if (summary.zero_walk === true) return 0;
+        return isDepart
+          ? getForwardClockDiffMinutes(summary.start_at, summary.board_at)
+          : getForwardClockDiffMinutes(summary.alight_at, summary.end_at);
+      }
+      function skipsAutoTransitLookup(option, isDepart, walkSummary) {
+        if (!option || getSelectedTransitOption(option)) return false;
+        var leg = getOptionWalkLegPositions(option.positions || [], isDepart);
+        if (!leg) return false;
+        return isWalkNearForAutoTransit(leg.fromPos, leg.toPos, getRouteSummaryWalkMinutes(walkSummary, isDepart));
+      }
+
       function applyAutomaticTransitPayload(option, payload, walkSummary, placeName, isDepart, departureTime) {
         var normalizedPayload = cloneJsonValue(payload || {}) || {};
         if (!String(normalizedPayload.code || '').trim()) {
@@ -36249,6 +36280,10 @@
             departureTime: departureTime
           }).then(function(summary) {
             summaries.set(option, summary || null);
+            if (skipsAutoTransitLookup(option, isDepart, summary)) {
+              setSelectedRouteMode(option, 'walk', '', departureTime);
+              return null;
+            }
             var snapshot = buildTransitOptionsRequestSnapshot(option, null, {});
             return snapshot ? {
               request_id: String(option.route_id || '') + ':' + String(departureTime || ''),
@@ -37408,6 +37443,9 @@
                 )
               };
               if (walkLateMinutes <= 0) {
+                return walkFallback;
+              }
+              if (isWalkNearForAutoTransit(walkLeg.fromPos, walkLeg.toPos, walkMinutes)) {
                 return walkFallback;
               }
             }
