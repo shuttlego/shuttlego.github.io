@@ -13938,7 +13938,7 @@
         var state = {
           session: '', sessionAt: 0, opening: null, limits: null, loopTimer: 0, running: false,
           stopped: false, refused: false, network: '', callbacks: {}, seq: 0, failedCustomers: {},
-          queue: [], active: 0, lastCallAt: 0, fails: 0, failedAt: 0, retryAt: 0
+          queue: [], active: 0, lastCallAt: 0, fails: 0, failedAt: 0, retryAt: 0, missed: false
         };
         var SESSION_REUSE_MS = 25 * 60 * 1000;
         // Server switch crowd_attest_retry. The phone's store service answers the device check and is
@@ -14022,6 +14022,7 @@
         function openLater() {
           var wait = ATTEST_RETRY_MS[state.fails];
           state.fails += 1;
+          state.missed = true;
           state.failedAt = Date.now();
           state.retryAt = wait ? state.failedAt + wait : Infinity;
           return '';
@@ -14063,7 +14064,8 @@
             state.session = String(r.data.session || '');
             state.sessionAt = Date.now();
             state.limits = r.data.limits || null;
-            var late = state.fails > 0;
+            var late = state.missed;
+            state.missed = false;
             state.fails = 0;
             state.retryAt = 0;
             // What this page asked while it had no session is asked again.
@@ -14080,7 +14082,10 @@
           var opening = openSession(false);
           if (!retryOn()) return opening;
           return Promise.race([opening, new Promise(function(resolve) {
-            window.setTimeout(function() { resolve(''); }, LOOKUP_WAIT_MS);
+            window.setTimeout(function() {
+              if (state.opening === opening) state.missed = true;
+              resolve('');
+            }, LOOKUP_WAIT_MS);
           })]);
         }
 
