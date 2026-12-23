@@ -43133,9 +43133,87 @@
                 startedAt: Date.now()
               });
             });
-            pollVehicleAssignmentTargets(unique, 0);
+            if (vehicleAssignmentPollMerged()) scheduleVehicleAssignmentPoll(0);
+            else pollVehicleAssignmentTargets(unique, 0);
           })(pendingTargets.slice(offset, offset + 10));
         }
+      }
+
+      // Server switch assignment_poll_merge: the departures still waiting for their vehicles are
+      // asked again together, one request per tick (10 departures each), and a departure whose
+      // card is no longer on the page is dropped. Off = every call above keeps its own repeating
+      // chain until its wait ends, as before; a few new searches then add up to several requests
+      // a second, which the abuse guard counted against the visitor.
+      var vehicleAssignmentPoll = { timer: null, dueAt: 0 };
+      function vehicleAssignmentPollMerged() {
+        var flags = window.__SG_FLAGS || {};
+        return !!flags.assignment_poll_merge;
+      }
+      function vehicleAssignmentTargetLive(target) {
+        if (!target) return false;
+        if (typeof target.apply === 'function') return typeof target.live !== 'function' || !!target.live();
+        return !!(target.parent && getLiveRouteCardForOption(target.parent));
+      }
+      function scheduleVehicleAssignmentPoll(delayMs) {
+        var delay = Math.max(0, Number(delayMs) || 0);
+        var dueAt = Date.now() + delay;
+        if (vehicleAssignmentPoll.timer && vehicleAssignmentPoll.dueAt <= dueAt) return;
+        window.clearTimeout(vehicleAssignmentPoll.timer);
+        vehicleAssignmentPoll.dueAt = dueAt;
+        vehicleAssignmentPoll.timer = window.setTimeout(runVehicleAssignmentPoll, delay);
+      }
+      function runVehicleAssignmentPoll() {
+        vehicleAssignmentPoll.timer = null;
+        var now = Date.now();
+        var due = [];
+        var attempt = -1;
+        var nextAt = 0;
+        vehicleAssignmentCache.forEach(function(entry, key) {
+          if (!entry || !entry.pending) return;
+          var live = (entry.pendingTargets || []).filter(vehicleAssignmentTargetLive);
+          if (!live.length) {
+            vehicleAssignmentCache.delete(key);  // nobody shows it any more; a later card asks afresh
+            return;
+          }
+          entry.pendingTargets = live;
+          if (entry.asking) return;  // its request, or this device's own lookup, is still out
+          var entryAt = Number(entry.nextAt || 0);
+          if (entryAt > now + 60) {
+            nextAt = nextAt ? Math.min(nextAt, entryAt) : entryAt;
+            return;
+          }
+          entry.asking = true;
+          var entryAttempt = Number(entry.attempt || 0);
+          attempt = attempt < 0 ? entryAttempt : Math.min(attempt, entryAttempt);
+          due.push(live[0]);
+        });
+        for (var offset = 0; offset < due.length; offset += 10) {
+          pollVehicleAssignmentTargets(due.slice(offset, offset + 10), Math.max(0, attempt));
+        }
+        if (nextAt) scheduleVehicleAssignmentPoll(nextAt - Date.now());
+      }
+      // Asks `targets` again after delayMs: on their own chain, or with the shared tick.
+      function continueVehicleAssignmentPoll(targets, attempt, delayMs) {
+        var delay = Math.max(0, Number(delayMs) || 0);
+        if (!vehicleAssignmentPollMerged()) {
+          if (delay > 0) window.setTimeout(function() { pollVehicleAssignmentTargets(targets, attempt); }, delay);
+          else pollVehicleAssignmentTargets(targets, attempt);
+          return;
+        }
+        var now = Date.now();
+        var at = now + delay;
+        // A tick that is already set comes first: joining it keeps the waiting departures in one request.
+        if (vehicleAssignmentPoll.timer && vehicleAssignmentPoll.dueAt > now && vehicleAssignmentPoll.dueAt < at) {
+          at = vehicleAssignmentPoll.dueAt;
+        }
+        targets.forEach(function(target) {
+          var entry = vehicleAssignmentCache.get(target.key);
+          if (!entry || !entry.pending) return;
+          entry.asking = false;
+          entry.attempt = attempt;
+          entry.nextAt = at;
+        });
+        scheduleVehicleAssignmentPoll(at - now);
       }
 
       function finishVehicleAssignmentTarget(target, item) {
@@ -43214,9 +43292,9 @@
             if (item && item.device_task) {
               // This device fetches the vehicles itself; the next poll reads the stored answer.
               crowdAgent.runInline(item.device_task).then(function() {
-                pollVehicleAssignmentTargets(activeTargets.filter(function(target) {
+                continueVehicleAssignmentPoll(activeTargets.filter(function(target) {
                   return target.key === key;
-                }), Number(attempt || 0) + 1);
+                }), Number(attempt || 0) + 1, 0);
               });
             }
           });
@@ -43251,11 +43329,7 @@
               assignments: []
             });
           });
-          if (nextTargets.length) {
-            window.setTimeout(function() {
-              pollVehicleAssignmentTargets(nextTargets, Number(attempt || 0) + 1);
-            }, nextDelay);
-          }
+          if (nextTargets.length) continueVehicleAssignmentPoll(nextTargets, Number(attempt || 0) + 1, nextDelay);
         }).catch(function() {
           var retryTargets = [];
           activeTargets.forEach(function(target) {
@@ -43275,9 +43349,7 @@
             });
           });
           if (retryTargets.length) {
-            window.setTimeout(function() {
-              pollVehicleAssignmentTargets(retryTargets, Number(attempt || 0) + 1);
-            }, Math.min(3000, 1000 + (Number(attempt || 0) * 400)));
+            continueVehicleAssignmentPoll(retryTargets, Number(attempt || 0) + 1, Math.min(3000, 1000 + (Number(attempt || 0) * 400)));
           }
         });
       }
@@ -50275,7 +50347,7 @@
             departure_time: extra.departure_time, apply: function(info) {
               state.vehicle = info;
               if (option.__dispatchExtra === state) renderRouteDispatchExtraSelection(getLiveRouteCardForOption(option) || card, option, state);
-            } }]);
+            }, live: function() { return option.__dispatchExtra === state && !!getLiveRouteCardForOption(option); } }]);
         }
         option.__dispatchExtraCache = option.__dispatchExtraCache || {};
         var cacheKey = dayType + '|' + dateText + '|' + extra.departure_time;
