@@ -12686,7 +12686,7 @@
        scripts had as parser-blocking tags (browsers fetch deferred scripts last). -->
   <script defer fetchpriority="high" src="ads.js?v=5"></script>
   <script defer fetchpriority="high" src="gps-network.js?v=3"></script>
-  <script defer fetchpriority="high" src="vehicle-positions.js?v=32"></script>
+  <script defer fetchpriority="high" src="vehicle-positions.js?v=33"></script>
   <script>
     window.__initShuttleApp = function() {
       try { if (window.__sgTelemetry) window.__sgTelemetry.mark('boot_ready_ms'); } catch (e) {}
@@ -13943,9 +13943,21 @@
         var state = {
           session: '', sessionAt: 0, opening: null, limits: null, loopTimer: 0, running: false,
           stopped: false, refused: false, network: '', callbacks: {}, seq: 0, failedCustomers: {},
-          queue: [], active: 0, lastCallAt: 0
+          queue: [], active: 0, lastCallAt: 0, fails: 0, failedAt: 0, retryAt: 0, missed: false
         };
         var SESSION_REUSE_MS = 25 * 60 * 1000;
+        // Server switch crowd_attest_retry. The phone's store service answers the device check and is
+        // sometimes slow or down for a while (Google advises to wait about a minute and to back off).
+        // An unanswered check is tried again after these waits; then it rests until the page is
+        // shown again. Off: one 30 s wait, and an unanswered check counts as "not for this device".
+        var ATTEST_WAIT_MS = 60000;
+        var ATTEST_RETRY_MS = [10000, 30000, 120000, 300000, 600000];
+        var ATTEST_MIN_GAP_MS = 10000;
+        // The user's own lookup goes ahead without a session after this long (p99 of a check: 5 s).
+        var LOOKUP_WAIT_MS = 8000;
+        // Refusals that say nothing about the device itself: the check never reached the server whole.
+        var ATTEST_PASSING_REASONS = ['integrity_missing', 'integrity_unreachable', 'attestation_missing',
+          'challenge_expired'];
 
         function flags() { return window.__SG_FLAGS || {}; }
         function isAppPage() {
@@ -14011,16 +14023,30 @@
           });
         }
 
+        function retryOn() { return !!flags().crowd_attest_retry; }
+        function openLater() {
+          var wait = ATTEST_RETRY_MS[state.fails];
+          state.fails += 1;
+          state.missed = true;
+          state.failedAt = Date.now();
+          state.retryAt = wait ? state.failedAt + wait : Infinity;
+          return '';
+        }
         function openSession(force) {
           if (!force && state.session && Date.now() - state.sessionAt < SESSION_REUSE_MS) {
             return Promise.resolve(state.session);
           }
           if (state.opening) return state.opening;
+          if (retryOn() && Date.now() < state.retryAt) return Promise.resolve('');
           var attestOnce = function(forceAttest) {
             return fetchJson(API_BASE + '/api/crowd/challenge', { credentials: 'include' }).then(function(r) {
               if (!r.ok || !r.data.challenge) throw new Error('challenge');
-              return nativeCall('crowdAttest', { challenge: r.data.challenge, force_attest: !!forceAttest }, 30000);
+              return nativeCall('crowdAttest', { challenge: r.data.challenge, force_attest: !!forceAttest },
+                retryOn() ? ATTEST_WAIT_MS : 30000);
             }).then(function(proof) {
+              // No answer from the phone: nothing to ask the server about.
+              if (retryOn() && !(proof && proof.install_id)) throw new Error('attest');
+              if (proof && proof.attest_error === 'unsupported') state.unsupported = true;
               var body = Object.assign({}, proof || {}, { app_build: getAndroidWebViewClientBuild() });
               delete body.ok;
               return post('/api/crowd/session', body);
@@ -14031,6 +14057,10 @@
             return r;
           }).then(function(r) {
             state.opening = null;
+            if (retryOn() && !r.ok && !state.unsupported && (r.status === 429 || r.status >= 500 ||
+                (r.status === 403 && ATTEST_PASSING_REASONS.indexOf(String(r.data.reason || '')) >= 0))) {
+              return openLater();
+            }
             if (!r.ok || !r.data.collect) {
               // Not enabled for this device: read only.
               state.refused = true;
@@ -14039,12 +14069,29 @@
             state.session = String(r.data.session || '');
             state.sessionAt = Date.now();
             state.limits = r.data.limits || null;
+            var late = state.missed;
+            state.missed = false;
+            state.fails = 0;
+            state.retryAt = 0;
+            // What this page asked while it had no session is asked again.
+            if (late && state.session) window.dispatchEvent(new CustomEvent('sg:device-session'));
             return state.session;
           }).catch(function() {
             state.opening = null;
-            return '';
+            return retryOn() ? openLater() : '';
           });
           return state.opening;
+        }
+        // For a lookup the user is waiting for: a slow check must not hold it back.
+        function openSessionBriefly() {
+          var opening = openSession(false);
+          if (!retryOn()) return opening;
+          return Promise.race([opening, new Promise(function(resolve) {
+            window.setTimeout(function() {
+              if (state.opening === opening) state.missed = true;
+              resolve('');
+            }, LOOKUP_WAIT_MS);
+          })]);
         }
 
         function limits() {
@@ -14137,7 +14184,13 @@
           if (!enabled() || state.stopped || !visible()) { state.running = false; return; }
           state.running = true;
           openSession(false).then(function(session) {
-            if (!session) { state.running = false; return null; }
+            if (!session) {
+              state.running = false;
+              if (retryOn() && enabled() && visible() && isFinite(state.retryAt)) {
+                schedule(Math.max(1000, state.retryAt - Date.now()));
+              }
+              return null;
+            }
             return post('/api/crowd/tasks', { session: session, network: state.network || 'cell', max: 10 })
               .then(function(r) {
                 if (r.status === 401) { state.session = ''; return { next_poll_seconds: 1 }; }
@@ -14166,6 +14219,10 @@
         document.addEventListener('visibilitychange', function() {
           if (visible()) {
             state.failedCustomers = {};
+            if (state.fails) {
+              state.fails = 0;
+              state.retryAt = Math.min(state.retryAt, state.failedAt + ATTEST_MIN_GAP_MS);
+            }
             start();
           } else if (state.loopTimer) {
             window.clearTimeout(state.loopTimer);
@@ -14217,7 +14274,7 @@
           start: start,
           enabled: enabled,
           session: function() { return enabled() ? state.session : ''; },
-          ensureSession: function() { return enabled() ? openSession(false) : Promise.resolve(''); },
+          ensureSession: function() { return enabled() ? openSessionBriefly() : Promise.resolve(''); },
           runInline: runInline,
           pollRoute: pollRoute,
           isAppPage: isAppPage
@@ -43086,11 +43143,27 @@
         var waitingTargets = pendingEntry && Array.isArray(pendingEntry.pendingTargets)
           ? pendingEntry.pendingTargets.slice()
           : [target];
-        vehicleAssignmentCache.set(target.key, { result: item });
+        // An app page without its session yet: kept to ask again once the session opens.
+        var unanswered = crowdAgent.enabled() && !crowdAgent.session() &&
+          ['loading', 'unavailable'].indexOf(String(item && item.state || '')) >= 0;
+        vehicleAssignmentCache.set(target.key, unanswered ? { result: item, unanswered: waitingTargets } : { result: item });
         waitingTargets.forEach(function(candidate) {
           applyVehicleAssignmentTarget(candidate, item);
         });
       }
+      // The device check passed late: vehicles nobody answered for are asked again, by this page now.
+      window.addEventListener('sg:device-session', function() {
+        var again = [];
+        vehicleAssignmentCache.forEach(function(entry, key) {
+          if (!entry || !entry.unanswered) return;
+          var shown = entry.unanswered.filter(function(target) {
+            return typeof target.apply === 'function' || !!getLiveRouteCardForOption(target.parent);
+          });
+          vehicleAssignmentCache.delete(key);
+          again = again.concat(shown);
+        });
+        if (again.length) requestVehicleAssignmentTargets(again);
+      });
 
       // A browser waits up to crowd_pc_wait_seconds for a near departure; everyone else waits 45 s as before.
       function vehicleAssignmentWaitLimitMs() {
