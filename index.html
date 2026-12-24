@@ -10,7 +10,7 @@
       // Client telemetry (errors + a few timings). Runs first so early errors are kept.
       // Sent with sendBeacon as text/plain (no CORS preflight). See client_telemetry.py.
       (function() {
-        var T = window.__sgTelemetry = { route: 'home', errors: {}, errorCount: 0, timings: {}, sentTimings: {}, events: {}, calls: [], flags: null, sent: false, timer: null };
+        var T = window.__sgTelemetry = { route: 'home', errors: {}, errorCount: 0, errorKinds: {}, errorReports: 0, timings: {}, sentTimings: {}, events: {}, calls: [], flags: null, sent: false, timer: null };
         var timingSample = Math.random() * 100;
         function api() { var env = window.__SHUTTLE_ENV; return env && env.API_BASE ? env.API_BASE : ''; }
         function flagOn(name, fallback) { return T.flags && (name in T.flags) ? T.flags[name] : fallback; }
@@ -49,11 +49,15 @@
         };
         T.error = function(kind, msg, src, line) {
           if (!flagOn('telemetry_errors', true)) return;
+          // A page stuck in an error loop says so five times, then stays quiet until it is loaded again.
+          if (T.errorReports >= 5) return;
           var key = kind + '|' + String(msg || '').slice(0, 160) + '|' + String(src || '').slice(-80) + '|' + (line || 0);
           if (T.errors[key]) { T.errors[key].count++; return; }
           if (T.errorCount >= 20) return;
           T.errorCount++;
-          T.errors[key] = { kind: kind, msg: String(msg || '').slice(0, 200), src: String(src || '').slice(-120), line: line || 0, count: 1 };
+          var item = T.errors[key] = { kind: kind, msg: String(msg || '').slice(0, 200), src: String(src || '').slice(-120), line: line || 0, count: 1 };
+          // The first error of a kind since the page loaded: the server counts pages with it, not errors.
+          if (!T.errorKinds[kind]) { T.errorKinds[kind] = true; item.first = 1; }
           if (!T.timer) T.timer = setTimeout(function() { T.timer = null; T.flush(false); }, 5000);
         };
         T.flush = function(final) {
@@ -84,6 +88,7 @@
           var body = { v: 1, route: T.route, build: window.__SG_BUILD || 'src', visit: visit, flags: flags, errors: errs, timings: sendTimings ? T.timings : late, events: T.events };
           if (calls.length) body.calls = calls;
           try { navigator.sendBeacon(base + '/api/client-telemetry', new Blob([JSON.stringify(body)], { type: 'text/plain' })); } catch (e) {}
+          if (errs.length) T.errorReports++;
           T.errors = {}; T.errorCount = 0; T.events = {};
           if (sendTimings || hasLate) { T.sent = true; Object.keys(body.timings).forEach(function(k) { T.sentTimings[k] = true; }); }
           if (calls.length) { T.calls = []; callCount = {}; }
@@ -13401,7 +13406,7 @@
        scripts had as parser-blocking tags (browsers fetch deferred scripts last). -->
   <script defer fetchpriority="high" src="ads.js?v=5"></script>
   <script defer fetchpriority="high" src="gps-network.js?v=3"></script>
-  <script defer fetchpriority="high" src="vehicle-positions.js?v=33"></script>
+  <script defer fetchpriority="high" src="vehicle-positions.js?v=34"></script>
   <script>
     window.__initShuttleApp = function() {
       try { if (window.__sgTelemetry) window.__sgTelemetry.mark('boot_ready_ms'); } catch (e) {}
@@ -13933,7 +13938,8 @@
         gimpo_gold: '#957326',
         gyeongchun: '#007A62',
         gyeonggang: '#0B318F',
-        seohae: '#5EAC41'
+        seohae: '#5EAC41',
+        gtx_a: '#9A6292'
       };
       var SHUTTLE_ROUTE_BUS_OUTER_COLOR = '#0b3f8c';
       var SHUTTLE_ROUTE_BUS_INNER_COLOR = '#1f78ff';
@@ -13996,7 +14002,8 @@
           if (text.indexOf('경의중앙') >= 0) return 'gyeongui_jungang';
           if (text.indexOf('인천1호선') >= 0 || text === '인천1') return 'incheon1';
           if (text.indexOf('인천2호선') >= 0 || text === '인천2') return 'incheon2';
-          if (text.indexOf('공항철도') >= 0 || text === 'arex') return 'airport';
+          if (text.indexOf('공항철도') >= 0 || text === '공항' || text === 'arex') return 'airport';
+          if (text.indexOf('gtxa') >= 0) return 'gtx_a';
           if (text.indexOf('우이신설') >= 0) return 'ui_sinseol';
           if (text.indexOf('신림선') >= 0 || text === '신림') return 'sillim';
           if (text.indexOf('의정부경전철') >= 0 || text === '의정부') return 'uijeongbu';
@@ -14671,9 +14678,21 @@
         var state = {
           session: '', sessionAt: 0, opening: null, limits: null, loopTimer: 0, running: false,
           stopped: false, refused: false, network: '', callbacks: {}, seq: 0, failedCustomers: {},
-          queue: [], active: 0, lastCallAt: 0
+          queue: [], active: 0, lastCallAt: 0, fails: 0, failedAt: 0, retryAt: 0, missed: false
         };
         var SESSION_REUSE_MS = 25 * 60 * 1000;
+        // Server switch crowd_attest_retry. The phone's store service answers the device check and is
+        // sometimes slow or down for a while (Google advises to wait about a minute and to back off).
+        // An unanswered check is tried again after these waits; then it rests until the page is
+        // shown again. Off: one 30 s wait, and an unanswered check counts as "not for this device".
+        var ATTEST_WAIT_MS = 60000;
+        var ATTEST_RETRY_MS = [10000, 30000, 120000, 300000, 600000];
+        var ATTEST_MIN_GAP_MS = 10000;
+        // The user's own lookup goes ahead without a session after this long (p99 of a check: 5 s).
+        var LOOKUP_WAIT_MS = 8000;
+        // Refusals that say nothing about the device itself: the check never reached the server whole.
+        var ATTEST_PASSING_REASONS = ['integrity_missing', 'integrity_unreachable', 'attestation_missing',
+          'challenge_expired'];
 
         function flags() { return window.__SG_FLAGS || {}; }
         function isAppPage() {
@@ -14739,16 +14758,30 @@
           });
         }
 
+        function retryOn() { return !!flags().crowd_attest_retry; }
+        function openLater() {
+          var wait = ATTEST_RETRY_MS[state.fails];
+          state.fails += 1;
+          state.missed = true;
+          state.failedAt = Date.now();
+          state.retryAt = wait ? state.failedAt + wait : Infinity;
+          return '';
+        }
         function openSession(force) {
           if (!force && state.session && Date.now() - state.sessionAt < SESSION_REUSE_MS) {
             return Promise.resolve(state.session);
           }
           if (state.opening) return state.opening;
+          if (retryOn() && Date.now() < state.retryAt) return Promise.resolve('');
           var attestOnce = function(forceAttest) {
             return fetchJson(API_BASE + '/api/crowd/challenge', { credentials: 'include' }).then(function(r) {
               if (!r.ok || !r.data.challenge) throw new Error('challenge');
-              return nativeCall('crowdAttest', { challenge: r.data.challenge, force_attest: !!forceAttest }, 30000);
+              return nativeCall('crowdAttest', { challenge: r.data.challenge, force_attest: !!forceAttest },
+                retryOn() ? ATTEST_WAIT_MS : 30000);
             }).then(function(proof) {
+              // No answer from the phone: nothing to ask the server about.
+              if (retryOn() && !(proof && proof.install_id)) throw new Error('attest');
+              if (proof && proof.attest_error === 'unsupported') state.unsupported = true;
               var body = Object.assign({}, proof || {}, { app_build: getAndroidWebViewClientBuild() });
               delete body.ok;
               return post('/api/crowd/session', body);
@@ -14759,6 +14792,10 @@
             return r;
           }).then(function(r) {
             state.opening = null;
+            if (retryOn() && !r.ok && !state.unsupported && (r.status === 429 || r.status >= 500 ||
+                (r.status === 403 && ATTEST_PASSING_REASONS.indexOf(String(r.data.reason || '')) >= 0))) {
+              return openLater();
+            }
             if (!r.ok || !r.data.collect) {
               // Not enabled for this device: read only.
               state.refused = true;
@@ -14767,12 +14804,29 @@
             state.session = String(r.data.session || '');
             state.sessionAt = Date.now();
             state.limits = r.data.limits || null;
+            var late = state.missed;
+            state.missed = false;
+            state.fails = 0;
+            state.retryAt = 0;
+            // What this page asked while it had no session is asked again.
+            if (late && state.session) window.dispatchEvent(new CustomEvent('sg:device-session'));
             return state.session;
           }).catch(function() {
             state.opening = null;
-            return '';
+            return retryOn() ? openLater() : '';
           });
           return state.opening;
+        }
+        // For a lookup the user is waiting for: a slow check must not hold it back.
+        function openSessionBriefly() {
+          var opening = openSession(false);
+          if (!retryOn()) return opening;
+          return Promise.race([opening, new Promise(function(resolve) {
+            window.setTimeout(function() {
+              if (state.opening === opening) state.missed = true;
+              resolve('');
+            }, LOOKUP_WAIT_MS);
+          })]);
         }
 
         function limits() {
@@ -14865,7 +14919,13 @@
           if (!enabled() || state.stopped || !visible()) { state.running = false; return; }
           state.running = true;
           openSession(false).then(function(session) {
-            if (!session) { state.running = false; return null; }
+            if (!session) {
+              state.running = false;
+              if (retryOn() && enabled() && visible() && isFinite(state.retryAt)) {
+                schedule(Math.max(1000, state.retryAt - Date.now()));
+              }
+              return null;
+            }
             return post('/api/crowd/tasks', { session: session, network: state.network || 'cell', max: 10 })
               .then(function(r) {
                 if (r.status === 401) { state.session = ''; return { next_poll_seconds: 1 }; }
@@ -14894,6 +14954,10 @@
         document.addEventListener('visibilitychange', function() {
           if (visible()) {
             state.failedCustomers = {};
+            if (state.fails) {
+              state.fails = 0;
+              state.retryAt = Math.min(state.retryAt, state.failedAt + ATTEST_MIN_GAP_MS);
+            }
             start();
           } else if (state.loopTimer) {
             window.clearTimeout(state.loopTimer);
@@ -14945,7 +15009,7 @@
           start: start,
           enabled: enabled,
           session: function() { return enabled() ? state.session : ''; },
-          ensureSession: function() { return enabled() ? openSession(false) : Promise.resolve(''); },
+          ensureSession: function() { return enabled() ? openSessionBriefly() : Promise.resolve(''); },
           runInline: runInline,
           pollRoute: pollRoute,
           isAppPage: isAppPage
@@ -37307,6 +37371,35 @@
           : Number.MAX_SAFE_INTEGER;
       }
 
+      // A stop a few steps away is left out of the automatic transit lookup: transit cannot beat a walk
+      // of three minutes. In 22 days of production lookups (13,212) the page never chose transit over a
+      // walk that short (0 of 1,118), while from four minutes up it sometimes did, so the limit stays at
+      // three. Both must hold: a walking time the page already has of 3 minutes or less, and under 500 m
+      // in a straight line (a walking time that short over a longer distance is not trusted). A walking
+      // time that is not known is never "near". The "대중교통" button still asks when it is pressed.
+      var TRANSIT_AUTO_SKIP_STRAIGHT_M = 500;
+      var TRANSIT_AUTO_SKIP_WALK_MIN = 3;
+      function isWalkNearForAutoTransit(fromPos, toPos, walkMinutes) {
+        var straightM = haversineDistanceMeters(fromPos, toPos);
+        if (!isFinite(straightM) || !(straightM < TRANSIT_AUTO_SKIP_STRAIGHT_M)) return false;
+        if (walkMinutes == null || !isFinite(Number(walkMinutes))) return false;
+        return Number(walkMinutes) >= 0 && Number(walkMinutes) <= TRANSIT_AUTO_SKIP_WALK_MIN;
+      }
+      // The walking minutes inside a walk-and-shuttle summary; null for anything else.
+      function getRouteSummaryWalkMinutes(summary, isDepart) {
+        if (!summary || summary.has_eta !== true) return null;
+        if (summary.zero_walk === true) return 0;
+        return isDepart
+          ? getForwardClockDiffMinutes(summary.start_at, summary.board_at)
+          : getForwardClockDiffMinutes(summary.alight_at, summary.end_at);
+      }
+      function skipsAutoTransitLookup(option, isDepart, walkSummary) {
+        if (!option || getSelectedTransitOption(option)) return false;
+        var leg = getOptionWalkLegPositions(option.positions || [], isDepart);
+        if (!leg) return false;
+        return isWalkNearForAutoTransit(leg.fromPos, leg.toPos, getRouteSummaryWalkMinutes(walkSummary, isDepart));
+      }
+
       function applyAutomaticTransitPayload(option, payload, walkSummary, placeName, isDepart, departureTime) {
         var normalizedPayload = cloneJsonValue(payload || {}) || {};
         if (!String(normalizedPayload.code || '').trim()) {
@@ -37356,6 +37449,10 @@
             departureTime: departureTime
           }).then(function(summary) {
             summaries.set(option, summary || null);
+            if (skipsAutoTransitLookup(option, isDepart, summary)) {
+              setSelectedRouteMode(option, 'walk', '', departureTime);
+              return null;
+            }
             var snapshot = buildTransitOptionsRequestSnapshot(option, null, {});
             return snapshot ? {
               request_id: String(option.route_id || '') + ':' + String(departureTime || ''),
@@ -38515,6 +38612,9 @@
                 )
               };
               if (walkLateMinutes <= 0) {
+                return walkFallback;
+              }
+              if (isWalkNearForAutoTransit(walkLeg.fromPos, walkLeg.toPos, walkMinutes)) {
                 return walkFallback;
               }
             }
@@ -44141,9 +44241,87 @@
                 startedAt: Date.now()
               });
             });
-            pollVehicleAssignmentTargets(unique, 0);
+            if (vehicleAssignmentPollMerged()) scheduleVehicleAssignmentPoll(0);
+            else pollVehicleAssignmentTargets(unique, 0);
           })(pendingTargets.slice(offset, offset + 10));
         }
+      }
+
+      // Server switch assignment_poll_merge: the departures still waiting for their vehicles are
+      // asked again together, one request per tick (10 departures each), and a departure whose
+      // card is no longer on the page is dropped. Off = every call above keeps its own repeating
+      // chain until its wait ends, as before; a few new searches then add up to several requests
+      // a second, which the abuse guard counted against the visitor.
+      var vehicleAssignmentPoll = { timer: null, dueAt: 0 };
+      function vehicleAssignmentPollMerged() {
+        var flags = window.__SG_FLAGS || {};
+        return !!flags.assignment_poll_merge;
+      }
+      function vehicleAssignmentTargetLive(target) {
+        if (!target) return false;
+        if (typeof target.apply === 'function') return typeof target.live !== 'function' || !!target.live();
+        return !!(target.parent && getLiveRouteCardForOption(target.parent));
+      }
+      function scheduleVehicleAssignmentPoll(delayMs) {
+        var delay = Math.max(0, Number(delayMs) || 0);
+        var dueAt = Date.now() + delay;
+        if (vehicleAssignmentPoll.timer && vehicleAssignmentPoll.dueAt <= dueAt) return;
+        window.clearTimeout(vehicleAssignmentPoll.timer);
+        vehicleAssignmentPoll.dueAt = dueAt;
+        vehicleAssignmentPoll.timer = window.setTimeout(runVehicleAssignmentPoll, delay);
+      }
+      function runVehicleAssignmentPoll() {
+        vehicleAssignmentPoll.timer = null;
+        var now = Date.now();
+        var due = [];
+        var attempt = -1;
+        var nextAt = 0;
+        vehicleAssignmentCache.forEach(function(entry, key) {
+          if (!entry || !entry.pending) return;
+          var live = (entry.pendingTargets || []).filter(vehicleAssignmentTargetLive);
+          if (!live.length) {
+            vehicleAssignmentCache.delete(key);  // nobody shows it any more; a later card asks afresh
+            return;
+          }
+          entry.pendingTargets = live;
+          if (entry.asking) return;  // its request, or this device's own lookup, is still out
+          var entryAt = Number(entry.nextAt || 0);
+          if (entryAt > now + 60) {
+            nextAt = nextAt ? Math.min(nextAt, entryAt) : entryAt;
+            return;
+          }
+          entry.asking = true;
+          var entryAttempt = Number(entry.attempt || 0);
+          attempt = attempt < 0 ? entryAttempt : Math.min(attempt, entryAttempt);
+          due.push(live[0]);
+        });
+        for (var offset = 0; offset < due.length; offset += 10) {
+          pollVehicleAssignmentTargets(due.slice(offset, offset + 10), Math.max(0, attempt));
+        }
+        if (nextAt) scheduleVehicleAssignmentPoll(nextAt - Date.now());
+      }
+      // Asks `targets` again after delayMs: on their own chain, or with the shared tick.
+      function continueVehicleAssignmentPoll(targets, attempt, delayMs) {
+        var delay = Math.max(0, Number(delayMs) || 0);
+        if (!vehicleAssignmentPollMerged()) {
+          if (delay > 0) window.setTimeout(function() { pollVehicleAssignmentTargets(targets, attempt); }, delay);
+          else pollVehicleAssignmentTargets(targets, attempt);
+          return;
+        }
+        var now = Date.now();
+        var at = now + delay;
+        // A tick that is already set comes first: joining it keeps the waiting departures in one request.
+        if (vehicleAssignmentPoll.timer && vehicleAssignmentPoll.dueAt > now && vehicleAssignmentPoll.dueAt < at) {
+          at = vehicleAssignmentPoll.dueAt;
+        }
+        targets.forEach(function(target) {
+          var entry = vehicleAssignmentCache.get(target.key);
+          if (!entry || !entry.pending) return;
+          entry.asking = false;
+          entry.attempt = attempt;
+          entry.nextAt = at;
+        });
+        scheduleVehicleAssignmentPoll(at - now);
       }
 
       function finishVehicleAssignmentTarget(target, item) {
@@ -44151,11 +44329,27 @@
         var waitingTargets = pendingEntry && Array.isArray(pendingEntry.pendingTargets)
           ? pendingEntry.pendingTargets.slice()
           : [target];
-        vehicleAssignmentCache.set(target.key, { result: item });
+        // An app page without its session yet: kept to ask again once the session opens.
+        var unanswered = crowdAgent.enabled() && !crowdAgent.session() &&
+          ['loading', 'unavailable'].indexOf(String(item && item.state || '')) >= 0;
+        vehicleAssignmentCache.set(target.key, unanswered ? { result: item, unanswered: waitingTargets } : { result: item });
         waitingTargets.forEach(function(candidate) {
           applyVehicleAssignmentTarget(candidate, item);
         });
       }
+      // The device check passed late: vehicles nobody answered for are asked again, by this page now.
+      window.addEventListener('sg:device-session', function() {
+        var again = [];
+        vehicleAssignmentCache.forEach(function(entry, key) {
+          if (!entry || !entry.unanswered) return;
+          var shown = entry.unanswered.filter(function(target) {
+            return typeof target.apply === 'function' || !!getLiveRouteCardForOption(target.parent);
+          });
+          vehicleAssignmentCache.delete(key);
+          again = again.concat(shown);
+        });
+        if (again.length) requestVehicleAssignmentTargets(again);
+      });
 
       // A browser waits up to crowd_pc_wait_seconds for a near departure; everyone else waits 45 s as before.
       function vehicleAssignmentWaitLimitMs() {
@@ -44206,9 +44400,9 @@
             if (item && item.device_task) {
               // This device fetches the vehicles itself; the next poll reads the stored answer.
               crowdAgent.runInline(item.device_task).then(function() {
-                pollVehicleAssignmentTargets(activeTargets.filter(function(target) {
+                continueVehicleAssignmentPoll(activeTargets.filter(function(target) {
                   return target.key === key;
-                }), Number(attempt || 0) + 1);
+                }), Number(attempt || 0) + 1, 0);
               });
             }
           });
@@ -44243,11 +44437,7 @@
               assignments: []
             });
           });
-          if (nextTargets.length) {
-            window.setTimeout(function() {
-              pollVehicleAssignmentTargets(nextTargets, Number(attempt || 0) + 1);
-            }, nextDelay);
-          }
+          if (nextTargets.length) continueVehicleAssignmentPoll(nextTargets, Number(attempt || 0) + 1, nextDelay);
         }).catch(function() {
           var retryTargets = [];
           activeTargets.forEach(function(target) {
@@ -44267,9 +44457,7 @@
             });
           });
           if (retryTargets.length) {
-            window.setTimeout(function() {
-              pollVehicleAssignmentTargets(retryTargets, Number(attempt || 0) + 1);
-            }, Math.min(3000, 1000 + (Number(attempt || 0) * 400)));
+            continueVehicleAssignmentPoll(retryTargets, Number(attempt || 0) + 1, Math.min(3000, 1000 + (Number(attempt || 0) * 400)));
           }
         });
       }
@@ -54644,7 +54832,7 @@
             departure_time: extra.departure_time, apply: function(info) {
               state.vehicle = info;
               if (option.__dispatchExtra === state) renderRouteDispatchExtraSelection(getLiveRouteCardForOption(option) || card, option, state);
-            } }]);
+            }, live: function() { return option.__dispatchExtra === state && !!getLiveRouteCardForOption(option); } }]);
         }
         option.__dispatchExtraCache = option.__dispatchExtraCache || {};
         var cacheKey = dayType + '|' + dateText + '|' + extra.departure_time;

@@ -323,6 +323,11 @@
       if (session) body.crowd_session = session;
       return body;
     }
+    // The app's device check passed late: watches opened without it are renewed at their next poll,
+    // so the server can ask this page for the position.
+    if (global.addEventListener) global.addEventListener('sg:device-session', function() {
+      entries.forEach(function(entry) { entry.renewAt = 0; });
+    });
     function crowdPoll(offer) {
       var agent = crowdAgent();
       if (agent && agent.pollRoute) agent.pollRoute(offer);
