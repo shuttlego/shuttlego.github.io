@@ -930,8 +930,21 @@
       var frame=derivePresentation(timeSample());
       renderRows(frame);
       paintMap(frame);
+      if (options.onRunning) options.onRunning();
       recordPresentation(frame);
       if (isFinite(frame.nextExpiry)) expiryTimer=setTimeout(renderMap,Math.max(1,frame.nextExpiry-frame.sample.wall));
+    }
+    // Buses of the selected route with a position on the map now; null while that is not known. routeId: only those
+    // of this one of the routes of a trip with a change.
+    function running(routeId) {
+      if (!config || !config.enabled) return null;
+      function counts(entry) { return routeId == null || Number(entry.target.context.route_id) === Number(routeId); }
+      var answered = entries.some(function(entry) {
+        return counts(entry) && entryState(entry) !== 'unsupported' && entry.data && ['available','empty'].includes(entry.data.state);
+      });
+      var vehicles = derivePresentation(timeSample()).vehicles.filter(function(vehicle) { return vehicle.owners.some(function(owner) { return counts(owner.entry); }); });
+      if (!answered && !vehicles.length) return null;
+      return new Set(vehicles.map(function(vehicle) { return vehicle.vehicle_id || vehicle.markerKey; })).size;
     }
     function recordPresentation(frame) {
       if (!config || !config.gps_presentation_diagnostics) return;
@@ -1405,6 +1418,7 @@
       if (suspended) stop(true,'background'); else if (targets.length) select(targets.slice());
     });
     return { select: select, previewDeparture: previewDeparture, stop: function() { stop(false); }, ready: function() { return configPromise; },
+      running: running,
       dismissPickerForMapTap: dismissPickerForMapTap,
       diagnostics: function() { return config && config.gps_presentation_diagnostics ? diagnosticHistory.map(function(item) { return Object.assign({},item); }) : []; },
       networkDiagnostics: function() { return networkHistory.map(function(item) { return Object.assign({},item); }); },
