@@ -453,19 +453,22 @@
         if (flags.board) list.push('board');
         if (flags.notifications) list.push('notif');
         if (flags.map_stops) list.push('stops');
+        if (flags.mobile_search_screen) list.push('bar');
         return list.join(' ');
       }
       var earlyShared = /^\/r\/[^/?#]+\/?$/.test(location.pathname || '') || /[?&]share=[^&]/.test(location.search || '');
       // What this page shows early out of the stored or fresh values.
       function earlyView(tokens) {
         if (!earlyShared) return tokens;
-        return (' ' + tokens + ' ').indexOf(' notif ') >= 0 ? 'notif' : '';
+        return tokens.split(' ').filter(function(name) { return name === 'notif' || name === 'bar'; }).join(' ');
       }
       function earlySet(tokens) {
         early.tokens = tokens;
         var root = document.documentElement;
         if (tokens === null) root.removeAttribute('data-sg-early');
         else root.setAttribute('data-sg-early', tokens);
+        // The phone's home bar: the app keeps this class once it has the flags (syncHomeBar).
+        root.classList.toggle('home-bar', tokens === null ? !!(window.__SG_FLAGS || {}).mobile_search_screen : (' ' + tokens + ' ').indexOf(' bar ') >= 0);
       }
       function earlyMark(value) {
         try { if (window.__sgTelemetry) window.__sgTelemetry.mark('flag_ui_ms', value); } catch (e) {}
@@ -4102,6 +4105,15 @@
       body.place-results-open .search-bar .search-screen-back-btn svg { width: 24px; height: 24px; }
       /* The map keeps 280px when the keyboard shrinks the app's page; that overflow let the page scroll the header off. */
       body.search-screen-open .main-content { overflow: hidden; overflow: clip; }
+      /* Nothing of what is under the screen shows: with the keyboard up the page is so low that the sheet's shadow
+         came out behind the box and the map's buttons under it. The box itself stays as it is while typed in. */
+      body.search-screen-open .main-content,
+      body.search-screen-open .main-content * { visibility: hidden !important; }
+      body.search-screen-open .header:not(.route-mode) { box-shadow: none; }
+      body.search-screen-open .search-bar input:focus,
+      body.place-results-open .search-bar input:focus { border-color: #e0e0e0; box-shadow: none; }
+      body.search-screen-open .search-bar input,
+      body.place-results-open .search-bar input { -webkit-tap-highlight-color: transparent; }
       .place-history-popover.screen {
         left: 0;
         right: 0;
@@ -4109,7 +4121,6 @@
         max-height: none;
         padding: 0;
         border: none;
-        border-top: 1px solid #eef0f3;
         border-radius: 0;
         box-shadow: none;
         overscroll-behavior: contain;
@@ -9052,18 +9063,16 @@
     }
     .route-vehicle-app-open { margin-left: 8px; border: 1px solid #2f6fed; color: #2f6fed; background: #fff;
       border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
-    .app-open-prompt { position: fixed; inset: 0; z-index: 100000; }
-    .app-open-prompt-backdrop { position: absolute; inset: 0; background: rgba(15, 23, 42, 0.45); }
-    .app-open-prompt-sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff;
-      border-radius: 18px 18px 0 0; padding: 22px 20px calc(18px + env(safe-area-inset-bottom)); display: flex;
-      flex-direction: column; gap: 10px; box-shadow: 0 -8px 30px rgba(15, 23, 42, 0.18); }
-    .app-open-prompt-title { font-size: 18px; font-weight: 700; color: #111827; }
-    .app-open-prompt-text { font-size: 14px; color: #4b5563; line-height: 1.5; margin-bottom: 6px; }
-    .app-open-prompt-primary { border: 0; border-radius: 12px; background: #2f6fed; color: #fff; font-size: 16px;
-      font-weight: 700; padding: 14px; cursor: pointer; }
-    .app-open-prompt-secondary { border: 1px solid #d1d5db; border-radius: 12px; background: #fff; color: #374151;
-      font-size: 15px; padding: 12px; cursor: pointer; }
-    .app-open-prompt-hint { font-size: 12px; color: #9ca3af; text-align: center; }
+    /* The offer of the app: a card at the bottom, the page behind it as it is but out of reach until one is chosen. */
+    .app-open-prompt { position: fixed; inset: 0; z-index: 100000; touch-action: none; }
+    .app-open-prompt-card { position: absolute; left: 6px; right: 6px; bottom: calc(6px + env(safe-area-inset-bottom)); max-width: 440px; margin: 0 auto;
+      padding: 28px 24px 8px; border-radius: 12px; background: #fff; box-shadow: 0 2px 20px rgba(15, 23, 42, 0.28); box-sizing: border-box; outline: none; }
+    .app-open-prompt-head { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 22px; }
+    .app-open-prompt-icon { flex: none; width: 52px; height: 52px; border-radius: 12px; }
+    .app-open-prompt-title { color: #111827; font-size: min(17px, 4.8vw); font-weight: 700; line-height: 1.42; letter-spacing: -0.3px; word-break: keep-all; }
+    .app-open-prompt-primary, .app-open-prompt-web { display: block; width: 100%; margin: 0; padding: 0; border: 0; font: inherit; cursor: pointer; }
+    .app-open-prompt-primary { height: 46px; border-radius: 8px; background: #1428a0; color: #fff; font-size: 15px; font-weight: 600; }
+    .app-open-prompt-web { height: 48px; background: none; color: #6b7280; font-size: 14px; }
     .route-vehicle-loading {
       color: #64748b;
     }
@@ -9713,6 +9722,65 @@
     @media (min-width: 769px) {
       .bottom-sheet-handle { display: none; }
     }
+    /* The phone's home (html.home-bar, switch mobile_search_screen): the header lies over the map. At home it is one
+       box like an island, the map showing around it: our icon, the search box, the bell and the menu, and under them
+       the grey strip of the routes' header with the site and the day and time. The search screen and the place
+       results keep their plain white bar at the same place, so the map never changes size between them. */
+    .home-bar-logo, .btn-location .btn-location-cross { display: none; }
+    @media (max-width: 768px) {
+      html.home-bar .header:not(.route-mode) { position: absolute; top: 0; left: 0; right: 0; }
+      html.home-bar body:not(.search-screen-open):not(.place-results-open) .header:not(.route-mode) {
+        grid-template-rows: 52px 40px; gap: 0; padding: 10px 12px 0; background: none; box-shadow: none; pointer-events: none;
+      }
+      html.home-bar body:not(.search-screen-open):not(.place-results-open) .header:not(.route-mode)::before {
+        content: ''; position: absolute; z-index: -1; inset: 10px 12px 0; border-radius: 18px; background: #fff; box-shadow: 0 2px 12px rgba(15, 23, 42, 0.2); pointer-events: auto;
+      }
+      html.home-bar body:not(.search-screen-open):not(.place-results-open) .header:not(.route-mode) .header-center,
+      html.home-bar body:not(.search-screen-open):not(.place-results-open) .header:not(.route-mode) .header-controls { pointer-events: auto; }
+      html.home-bar body:not(.search-screen-open):not(.place-results-open) .search-bar { gap: 0; align-items: center; padding: 0 6px 0 0; box-sizing: border-box; }
+      html.home-bar body:not(.search-screen-open):not(.place-results-open) .home-bar-logo { display: grid; place-items: center; flex: none; width: 54px; height: 52px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      .home-bar-logo img { display: block; width: 30px; height: 30px; border-radius: 8px; }
+      html.home-bar body:not(.search-screen-open):not(.place-results-open) .search-bar input {
+        height: 52px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; text-overflow: ellipsis; -webkit-tap-highlight-color: transparent;
+      }
+      html.home-bar body:not(.search-screen-open):not(.place-results-open) .search-bar input::placeholder { color: #6b7280; opacity: 1; }
+      html.home-bar body:not(.search-screen-open):not(.place-results-open) .search-bar .notice-open-btn-mobile:not(.notice-spotlight-target),
+      html.home-bar body:not(.search-screen-open):not(.place-results-open) .search-bar .mobile-menu-btn {
+        width: 42px; min-width: 42px; height: 44px; border: 0; background: transparent; color: #374151;
+      }
+      html.home-bar body:not(.search-screen-open):not(.place-results-open) .search-bar .notice-open-btn-mobile svg { width: 23px; height: 23px; stroke-width: 1.9; }
+      html.home-bar body:not(.search-screen-open):not(.place-results-open) .search-bar .notice-open-btn-mobile::after { top: 8px; right: 7px; }
+      html.home-bar body:not(.search-screen-open):not(.place-results-open) .search-bar .mobile-menu-btn {
+        font-size: 0;
+        background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23374151' stroke-width='1.9' stroke-linecap='round'%3E%3Cpath d='M4 6.5h16M4 12h16M4 17.5h16'/%3E%3C/svg%3E") center/24px 24px no-repeat;
+      }
+      html.home-bar body:not(.search-screen-open):not(.place-results-open) .header:not(.route-mode) .header-controls {
+        gap: 12px; justify-content: space-between; height: 40px; padding: 0 15px 0 16px; box-sizing: border-box;
+        border-top: 1px solid #e3e6ea; border-radius: 0 0 18px 18px; background: #f6f7f8;
+      }
+      html.home-bar .header:not(.route-mode) .header-controls .site-selector-wrap { flex: 0 1 auto; min-width: 0; }
+      html.home-bar .header:not(.route-mode) .header-controls .departure-trigger { flex: 0 1 auto; margin-left: auto; }
+      html.home-bar .header:not(.route-mode) .site-selector-trigger,
+      html.home-bar .header:not(.route-mode) .departure-trigger {
+        width: auto; height: 39px; padding: 0; gap: 7px; border: 0; border-radius: 6px; background: transparent; box-shadow: none;
+        color: #4b5563; font-size: 14px; font-weight: 500;
+      }
+      html.home-bar .header:not(.route-mode) .site-trigger-arrow,
+      html.home-bar .header:not(.route-mode) .trigger-arrow {
+        width: 6px; height: 6px; margin: -3px 2px 0 0; border: 0; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(45deg);
+      }
+      html.home-bar .header:not(.route-mode) .departure-route-kind-badge { position: static; order: -1; color: #6b7280; font-size: 11.5px; }
+      /* What shows at the map's top edge, and the home sheet at its highest, stay clear of it. */
+      html.home-bar .map-wrap > .shuttle-message,
+      html.home-bar .map-wrap > .shuttle-error-overlay,
+      html.home-bar .map-wrap > .map-stops-notice { top: calc(var(--map-top-cover, 0px) + 12px); }
+      /* 내 위치 with the mark it has over a route (.route-trip-locate-btn). */
+      html.home-bar .btn-location { color: #111827; }
+      html.home-bar .btn-location svg { display: none; }
+      html.home-bar .btn-location .btn-location-cross { display: block; width: 22px; height: 22px; }
+      html.home-bar .results-panel.home-panel { max-height: min(85vh, calc(100vh - 110px)); }
+    }
+
     /* Phone place results (switch mobile_place_results): a sheet without its title row that stays at any
        height (the script moves it frame by frame), "목록보기" over the map when it is down, "지도보기" over
        the list when it covers the map, the distance before each address, one place alone when tapped. */
@@ -9767,7 +9835,7 @@
        total time and the arrival at the very bottom. */
     .route-steps-oneline, .route-trip-back-btn, .route-trip-footer, .route-trip-map-btns,
     .route-line, .route-line-close-btn, .route-line-bar, .route-line-sheet, .route-line-sheet-dim,
-    .route-step-body, .route-step-trip { display: none; }
+    .route-step-body, .route-step-trip, .route-share-gone { display: none; }
     .route-steps-close-btn { display: none; }
     @media (max-width: 768px) {
       /* Header, step 1: one box, 18px from the screen's edges. Its upper part (.route-mode-header) is white, its
@@ -10055,7 +10123,7 @@
       .route-step-transit-note { margin-top: 6px; font-size: 12px; color: #9ca3af; }
       /* Step 2: the whole map, '<' over it, the trip in the sheet, the footer */
       body.route-steps-map .header { display: none !important; }
-      body.route-steps-map #routeOptionsWrap > :not(.route-option-card.selected),
+      body.route-steps-map #routeOptionsWrap > :not(.route-option-card.selected):not(.route-share-gone),
       body.route-steps-map .route-sort-bar { display: none !important; }
       body.route-steps-map .results-panel { max-height: none; border-radius: 20px 20px 0 0; }
       body.route-steps-map .results-panel.sheet-peek { height: var(--route-trip-peek, 86px); }
@@ -10082,6 +10150,12 @@
       .route-shared-line-time { color: #6b7280; font-size: 13.5px; font-variant-numeric: tabular-nums; }
       .route-shared-line-btn { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; padding: 6px 12px 6px 10px; border: 1px solid #d5dbf3; border-radius: 16px; background: #fff; color: #1428a0; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
       .route-shared-line-btn svg { width: 14px; height: 14px; }
+      /* A link that has expired: the same screen, its sheet saying so where the trip would be. */
+      body.route-steps-map .route-share-gone { display: block; padding: 0 18px 8px; }
+      .route-share-gone-title { margin-top: 6px; color: #111827; font-size: 22px; font-weight: 800; line-height: 1.35; letter-spacing: -0.3px; word-break: keep-all; }
+      .route-share-gone-body { margin-top: 8px; color: #4b5563; font-size: 15px; line-height: 1.55; word-break: keep-all; }
+      .route-share-gone-btn { display: block; width: 100%; height: 48px; margin-top: 20px; padding: 0; border: 0; border-radius: 12px; background: #1428a0; color: #fff; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+      body.route-steps-gone #routeTripWholeBtn { display: none; }
       .route-shared-note { margin-top: 8px; color: #6b7280; font-size: 13px; line-height: 1.5; }
       body.route-steps-map .map-controls { visibility: hidden; }
       .route-trip-back-btn:not([hidden]) {
@@ -12870,7 +12944,8 @@
           <button type="button" class="search-screen-back-btn" id="searchScreenBackBtn" title="뒤로" aria-label="뒤로" hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
           </button>
-          <input type="text" id="searchInput" placeholder="장소 검색 (ex. 강남역)" autocomplete="off" enterkeyhint="done" />
+          <label class="home-bar-logo" for="searchInput" aria-hidden="true"><img src="/images/app_main_icon.png" alt="" /></label>
+          <input type="text" id="searchInput" placeholder="장소 검색" autocomplete="off" enterkeyhint="done" />
           <button type="button" class="notice-open-btn notice-open-btn-mobile" id="mobileNoticeOpenBtn" title="공지" aria-label="공지">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 11.5v1a2.5 2.5 0 0 0 2.5 2.5H6l1.8 4h2.2L8.6 15H13l5 3V6l-5 3H5.5A2.5 2.5 0 0 0 3 11.5z"></path>
@@ -13499,6 +13574,7 @@
                 <circle cx="12" cy="12" r="3"/>
                 <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/>
               </svg>
+              <svg class="btn-location-cross" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"></circle><path d="M12 2.5v4.5M12 17v4.5M2.5 12h4.5M17 12h4.5"></path></svg>
             </button>
           </div>
         </div>
@@ -13613,7 +13689,7 @@
       var searchInput = document.getElementById('searchInput');
       var searchBtn = document.getElementById('searchBtn');
       var searchScreenBackBtn = document.getElementById('searchScreenBackBtn');
-      var mobileSearchScreen = { open: false, keyword: '' };  // the phone's search screen (switch mobile_search_screen)
+      var mobileSearchScreen = { open: false, keyword: '', routes: false };  // the phone's search screen (switch mobile_search_screen); routes: opened over the routes
       var placeSheetListBtn = document.getElementById('placeSheetListBtn');
       var placeSheetMapBtn = document.getElementById('placeSheetMapBtn');
       // The phone's place results (switch mobile_place_results). keyword: the results come from the home box;
@@ -13997,6 +14073,8 @@
         // A shared departure that was only in one day's dispatch: { time, serviceDate, state }.
         extraDeparture: null
       };
+      // Set while the screen of a shared link with nothing behind it any more is open: { expiresAt } (showSharedRouteGone).
+      var sharedRouteGone = null;
       var sharedRouteContextLock = {
         active: false,
         token: '',
@@ -15256,20 +15334,18 @@
         wrap.id = 'appOpenPrompt';
         wrap.className = 'app-open-prompt';
         wrap.innerHTML =
-          '<div class="app-open-prompt-backdrop" data-app-prompt-close="1"></div>' +
-          '<div class="app-open-prompt-sheet" role="dialog" aria-modal="true" aria-labelledby="appOpenPromptTitle">' +
-            '<div class="app-open-prompt-title" id="appOpenPromptTitle">셔틀Go 앱에서 열기</div>' +
-            '<div class="app-open-prompt-text">실시간 버스 위치와 배차 정보는 앱에서 볼 수 있어요.</div>' +
-            '<button type="button" class="app-open-prompt-primary" data-app-open="1">앱으로 열기</button>' +
-            '<button type="button" class="app-open-prompt-secondary" data-app-prompt-close="1">모바일 웹으로 계속</button>' +
-            '<div class="app-open-prompt-hint">앱이 없으면 설치 화면으로 이동해요.</div>' +
+          '<div class="app-open-prompt-card" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="appOpenPromptTitle">' +
+            '<div class="app-open-prompt-head">' +
+              '<img class="app-open-prompt-icon" src="/images/app_main_icon.png" width="52" height="52" alt="">' +
+              '<div class="app-open-prompt-title" id="appOpenPromptTitle">셔틀Go 앱에서<br>다양한 기능을 확인해 보세요!</div>' +
+            '</div>' +
+            '<button type="button" class="app-open-prompt-primary" data-app-open="1">셔틀Go 앱 열기</button>' +
+            '<button type="button" class="app-open-prompt-web" data-app-prompt-close="1">모바일 웹으로 보기</button>' +
           '</div>';
         document.body.appendChild(wrap);
-        wrap.addEventListener('click', function(event) {
-          if (event.target.closest('[data-app-prompt-close]')) closeAppPrompt(wrap, true);
-        });
-        var primary = wrap.querySelector('.app-open-prompt-primary');
-        if (primary) primary.focus();
+        // Only its own words close it: a tap beside the card does nothing, on the card or on the page.
+        wrap.querySelector('[data-app-prompt-close]').addEventListener('click', function() { closeAppPrompt(wrap, true); });
+        wrap.firstChild.focus();   // the card, not its button: no ring is drawn around a button nobody chose
       }
       function maybeShowAppPrompt() {
         var flags = window.__SG_FLAGS || {};
@@ -15286,11 +15362,6 @@
         if (!button) return;
         event.preventDefault();
         openInApp();
-      });
-      document.addEventListener('keydown', function(event) {
-        if (event.key !== 'Escape') return;
-        var sheet = document.getElementById('appOpenPrompt');
-        if (sheet) closeAppPrompt(sheet, true);
       });
       window.addEventListener('sg:flags', maybeShowAppPrompt);
       if (window.__SG_FLAGS) maybeShowAppPrompt();
@@ -19608,8 +19679,36 @@
       // history fills the screen under the box, the site/day tabs and the bell/menu buttons are hidden,
       // and '<' left of the box (or Back) returns to the map. The history rows are the same as the
       // small history box's (same store, same delete). PC keeps the small box.
+      // The place in the routes' header opens the same screen: that header gives way to the home's, which
+      // holds the box, and comes back with the routes as they were when the screen closes without a search.
       function mobileSearchScreenEnabled() {
         return !!(window.__SG_FLAGS && window.__SG_FLAGS.mobile_search_screen) && isMobile();
+      }
+      // The home bar over the map (html.home-bar; the boot script sets it early from the last visit's switches).
+      function syncHomeBar() {
+        var root = document.documentElement, on = !!(window.__SG_FLAGS && window.__SG_FLAGS.mobile_search_screen);
+        if (syncHomeBar.on === on) return;   // not by the class: the boot script may have set it after the map was made
+        if (!on && syncHomeBar.on === undefined && !root.classList.contains('home-bar')) return;
+        syncHomeBar.on = on;
+        root.classList.toggle('home-bar', on);
+        syncMapTopCover();
+        requestAnimationFrame(syncHeaderTabWidth);
+        relayoutMapInPlace();
+      }
+      // How much of the map's top the header lies over: none on a PC, over the routes and with the switch off.
+      function mapTopCover() {
+        if (!headerEl || !mapContainer) return 0;
+        return Math.max(0, Math.round(headerEl.getBoundingClientRect().bottom - mapContainer.getBoundingClientRect().top));
+      }
+      function syncMapTopCover() {
+        document.documentElement.style.setProperty('--map-top-cover', mapTopCover() + 'px');
+      }
+      // The map's box changed: the SDK measures it again, the same place in its middle.
+      function relayoutMapInPlace() {
+        if (!map) return;
+        var center = map.getCenter();
+        forceMainMapRelayout();
+        map.setCenter(center);
       }
       // The page itself never scrolls; a scroll here could only push the header off the top.
       function keepMobileSearchScreenAtTop() {
@@ -19623,8 +19722,13 @@
       function openMobileSearchScreen() {
         if (mobileSearchScreen.open || !placeHistoryPopover) return;
         mobileSearchScreen.open = true;
-        // Opened over the place results: leaving without a search puts their keyword back in the box.
-        mobileSearchScreen.keyword = placeSheet.free && searchInput ? searchInput.value : '';
+        mobileSearchScreen.routes = !!routeModeDirection;
+        // Opened over the place results or the routes: leaving without a search puts their keyword back in the box.
+        mobileSearchScreen.keyword = (placeSheet.free || mobileSearchScreen.routes) && searchInput ? searchInput.value : '';
+        if (mobileSearchScreen.routes) {
+          if (searchInput) searchInput.value = '';
+          if (headerEl) headerEl.classList.remove('route-mode');
+        }
         document.body.classList.add('search-screen-open');
         placeHistoryPopover.classList.add('screen');
         syncSearchBackButton();
@@ -19635,8 +19739,14 @@
         mobileSearchScreen.open = false;
         document.body.classList.remove('search-screen-open');
         syncSearchBackButton();
-        if (placeSheet.free && searchInput && mobileSearchScreen.keyword) searchInput.value = mobileSearchScreen.keyword;
+        var overRoutes = mobileSearchScreen.routes;
+        mobileSearchScreen.routes = false;
+        if (searchInput && (overRoutes || (placeSheet.free && mobileSearchScreen.keyword))) searchInput.value = mobileSearchScreen.keyword;
         mobileSearchScreen.keyword = '';
+        if (overRoutes && routeModeDirection && headerEl) {
+          headerEl.classList.add('route-mode');
+          syncRouteStepsTop();
+        }
         if (placeHistoryPopover) {
           placeHistoryPopover.classList.remove('screen');
           placeHistoryPopover.style.height = '';
@@ -19646,6 +19756,17 @@
         keepMobileSearchScreenAtTop();
         // The tabs were hidden: their widths and the departure text are measured again.
         requestAnimationFrame(syncHeaderTabWidth);
+      }
+      // The place in the routes' header. A tap opens the screen on its click, before the place itself takes the
+      // focus: the keyboard comes up once, for the screen's box.
+      function openSearchScreenFromRoutes() {
+        if (!mobileSearchScreenEnabled() || !routeModeDirection || !searchInput) return false;
+        openMobileSearchScreen();
+        searchInput.focus();   // shows the history, as from home
+        return true;
+      }
+      function onRouteModePlaceInputMouseDown(e) {
+        if (mobileSearchScreenEnabled()) e.preventDefault();
       }
       function onMobileSearchScreenViewport() {
         if (!mobileSearchScreen.open) return;
@@ -19799,7 +19920,8 @@
             if (!historyOpenInput) return;
             historyOpenInput.value = String(item.keyword || '');
             if (searchInput && historyOpenInput !== searchInput) searchInput.value = historyOpenInput.value;
-            closeHistoryPopover();
+            // The search screen closes in doSearch, once the keyword is read from its box.
+            if (!mobileSearchScreen.open) closeHistoryPopover();
             doSearch();
           });
           delBtn.addEventListener('click', function(evt) {
@@ -21584,6 +21706,7 @@
         var target = e && e.currentTarget;
         if (!target || target.classList.contains('route-mode-hidden')) return;
         if (!routeModeDirection) return;
+        if (openSearchScreenFromRoutes()) return;
         openPlaceHistoryForInput(target);
         var placeText = String(routeModePlaceName || '선택한 위치').trim();
         var currentText = String(target.value || '').trim();
@@ -21596,6 +21719,7 @@
         var target = e && e.currentTarget;
         if (!target || target.classList.contains('route-mode-hidden')) return;
         setTimeout(function() {
+          if (mobileSearchScreen.open) return;
           if (document.activeElement && placeHistoryPopover && placeHistoryPopover.contains(document.activeElement)) return;
           closeHistoryPopover();
         }, 120);
@@ -21607,7 +21731,11 @@
         if (active) {
           routeModeDirection = direction || routeModeDirection || 'depart';
           routeModePlaceName = placeName || routeModePlaceName || '선택한 위치';
-          if (headerEl) headerEl.classList.add('route-mode');
+          if (headerEl && !mobileSearchScreen.routes) {   // under the search screen: when it closes
+            var fromHome = !headerEl.classList.contains('route-mode');
+            headerEl.classList.add('route-mode');
+            if (fromHome && mobileSearchScreenEnabled()) relayoutMapInPlace();
+          }
           if (routeModeHeader) routeModeHeader.setAttribute('aria-hidden', 'false');
           updateRouteModeHeader();
           updateRouteSwapButtonState();
@@ -21625,7 +21753,9 @@
         endpointDraftEndpoints = null;
         endpointContextKey = '';
         resetEndpointSearch();
+        var fromRoutes = !!headerEl && headerEl.classList.contains('route-mode');
         if (headerEl) headerEl.classList.remove('route-mode');
+        if (fromRoutes && mobileSearchScreenEnabled()) relayoutMapInPlace();
         if (routeModeHeader) routeModeHeader.setAttribute('aria-hidden', 'true');
         closeEndpointPickerModal({ applySelection: false, refreshOnApply: false });
         updateRouteSwapButtonState();
@@ -21910,7 +22040,7 @@
       function fitDepartureTrigger(maxButtonWidth) {
         if (!departureTriggerText || !departureTrigger) return;
         var currentText = String(departureTriggerText.textContent || '').trim();
-        var fullText = (routeSteps.step === 'list' && departureTriggerText.getAttribute('data-steps')) ||
+        var fullText = ((routeSteps.step === 'list' || mobileSearchScreenEnabled()) && departureTriggerText.getAttribute('data-steps')) ||
           departureTriggerText.getAttribute('data-full') || currentText;
         var midText = departureTriggerText.getAttribute('data-mid') || fullText;
         var compactText = departureTriggerText.getAttribute('data-compact') || midText;
@@ -26650,6 +26780,7 @@
             // 모바일 노선 자동 맞춤은 현재 시트 높이가 아니라,
             // sheet-peek(하단으로 내린 상태) 기준 가시영역을 사용한다.
             insets.bottom = Math.max(insets.bottom, Math.round(MOBILE_ROUTE_FIT_PEEK_HEIGHT_PX + 8));
+            insets.top = Math.max(insets.top, mapTopCover() + 8);
             return insets;
           }
           var panelRect = resultsPanel.getBoundingClientRect();
@@ -29318,12 +29449,13 @@
         if (!projection || typeof projection.containerPointFromCoords !== 'function') return;
         var mapRect = mapContainer.getBoundingClientRect();
         var visibleHeight = Math.min(mapRect.bottom, resultsPanel.getBoundingClientRect().top) - mapRect.top;
-        if (!(visibleHeight > 120) || !(mapRect.width > 120)) return;
+        var cover = mapTopCover();
+        if (!(visibleHeight - cover > 120) || !(mapRect.width > 120)) return;
         var point = projection.containerPointFromCoords(new kakao.maps.LatLng(row[1], row[2]));
         // The pin is 45px tall above its point and its name is under it.
-        if (point.x >= 36 && point.x <= mapRect.width - 36 && point.y >= 64 && point.y <= visibleHeight - 30) return;
+        if (point.x >= 36 && point.x <= mapRect.width - 36 && point.y >= cover + 64 && point.y <= visibleHeight - 30) return;
         if (!mapStopSheet.view) mapStopSheet.view = { center: map.getCenter(), level: map.getLevel() };
-        map.panBy(Math.round(point.x - mapRect.width / 2), Math.round(point.y - (visibleHeight / 2 + 18)));
+        map.panBy(Math.round(point.x - mapRect.width / 2), Math.round(point.y - ((visibleHeight + cover) / 2 + 18)));
         mapStopSheet.pannedAt = Date.now();
       }
       function showMapStopSheet(siteId, row, opts, place) {
@@ -29877,7 +30009,7 @@
         var boxW = box.offsetWidth || 0;
         var boxH = box.offsetHeight || 0;
         if (boxW <= 0 || boxH <= 0) return;
-        var pad = 8;
+        var pad = 8, padTop = pad + mapTopCover();
         var tailLen = 7;
         var tailBaseWidth = 12;
         var markerAnchor = hasPin ? getBubbleMarkerAnchorPoint(markerIndex) : null;
@@ -29890,7 +30022,7 @@
         var isOutsideViewport =
           clickX < edgePad ||
           clickX > (mapW - edgePad) ||
-          clickY < edgePad ||
+          clickY < edgePad + padTop - pad ||
           clickY > (mapH - edgePad);
         if (isOutsideViewport) {
           var centerX = mapW / 2;
@@ -29907,7 +30039,7 @@
           }
           if (Math.abs(dy) > 0.001) {
             if (dy > 0) t = Math.min(t, (mapH - edgePad - centerY) / dy);
-            else t = Math.min(t, (edgePad - centerY) / dy);
+            else t = Math.min(t, (edgePad + padTop - pad - centerY) / dy);
           }
           if (!isFinite(t) || t < 0) t = 0;
           tailTipX = centerX + dx * t;
@@ -29921,7 +30053,7 @@
         if (boxLeft < pad) boxLeft = pad;
         if (boxLeft + boxW > mapW - pad) boxLeft = mapW - pad - boxW;
 
-        if (boxTop < pad) {
+        if (boxTop < padTop) {
           if (hasPin) {
             if (markerAnchor) {
               tailTipY = markerAnchor.y + 8;
@@ -29936,7 +30068,7 @@
         if (boxTop + boxH > mapH - pad) {
           boxTop = mapH - pad - boxH;
         }
-        if (boxTop < pad) boxTop = pad;
+        if (boxTop < padTop) boxTop = padTop;
 
         box.style.left = Math.round(boxLeft) + 'px';
         box.style.top = Math.round(boxTop) + 'px';
@@ -30227,7 +30359,9 @@
         if (overlays.length === 0) return;
         var bounds = new kakao.maps.LatLngBounds();
         overlays.forEach(function(o) { bounds.extend(o.getPosition()); });
-        map.setBounds(bounds);
+        var cover = mapTopCover();
+        if (cover) map.setBounds(bounds, cover + 48, 32, 32, 32);   // the pins under the header's edge, not behind it
+        else map.setBounds(bounds);
       }
 
       function panTo(lat, lng, options) {
@@ -30256,7 +30390,7 @@
               panToVisibleCenterRafId = null;
               var proj = map.getProjection();
               if (!proj) return;
-              var targetCenterPixelY = mapHeight / 2 + sheetHeight / 2;
+              var targetCenterPixelY = mapHeight / 2 + (sheetHeight - mapTopCover()) / 2;
               var pt = new kakao.maps.Point(mapWidth / 2, targetCenterPixelY);
               var newCenter = null;
               if (typeof proj.coordsFromContainerPoint === 'function') {
@@ -42011,6 +42145,7 @@
 
       function showSharedRouteStateCard(title, body, opts) {
         opts = opts || {};
+        sharedRouteGone = null;
         clearRouteTimeSummaryPrefetchTimers();
         setRouteMode(false);
         closeMaxDistancePopover();
@@ -42062,6 +42197,29 @@
           routeOptionsWrap.appendChild(card);
         }
         if (isMobile()) setSheetState(String(opts.mobileSheetState || 'sheet-half'));
+      }
+
+      // A shared link that has expired (or never was). On a phone with the results in two steps it opens the screen a
+      // working link opens on, the map with '<' and the sheet, and the sheet says so; there is no route to show, the
+      // server no longer has it. Anywhere else, and with the switch off: the card, as before.
+      function showSharedRouteGone(expiresAt, expired) {
+        showSharedRouteStateCard('공유 링크 없음', '존재하지 않거나 만료된 링크입니다.', { showHomeButton: true });
+        if (!routeOptionsWrap) return;
+        var until = formatSharedStamp(expiresAt);
+        var block = document.createElement('section');
+        block.className = 'route-share-gone';
+        block.innerHTML =
+          '<div class="route-shared-line"><span class="route-shared-line-time">' + escapeHtml(until ? until + ' 만료' : '공유 링크') + '</span></div>' +
+          '<div class="route-share-gone-title" role="alert">' + (expired ? '만료된 공유 링크입니다' : '만료되었거나 없는 링크입니다') + '</div>' +
+          '<div class="route-share-gone-body">공유한 경로는 일정 기간만 볼 수 있습니다. 장소를 검색하면 지금 탈 수 있는 셔틀을 찾을 수 있습니다.</div>' +
+          '<button type="button" class="route-share-gone-btn">새로 검색하기</button>';
+        // Home, and there the search box as if tapped.
+        block.querySelector('.route-share-gone-btn').addEventListener('click', function() {
+          if (leaveRouteStepMap() && searchInput) searchInput.focus();
+        });
+        routeOptionsWrap.appendChild(block);
+        sharedRouteGone = { expiresAt: expiresAt };
+        syncRouteStepsMode();
       }
 
       function showSharedRouteLoading() {
@@ -42414,12 +42572,9 @@
               });
               return true;
             }
-            if (result.status === 410) {
-              showSharedRouteStateCard('공유 링크 없음', '존재하지 않거나 만료된 링크입니다.', { showHomeButton: true });
-              return false;
-            }
-            if (result.status === 404) {
-              showSharedRouteStateCard('공유 링크 없음', '존재하지 않거나 만료된 링크입니다.', { showHomeButton: true });
+            // Expired; its record is removed some time after that, and then it is not found.
+            if (result.status === 410 || result.status === 404) {
+              showSharedRouteGone(result.status === 410 && result.data && result.data.expires_at || '', result.status === 410);
               return false;
             }
             throw new Error(result.data && result.data.error || '공유 링크를 불러오지 못했습니다.');
@@ -45771,6 +45926,7 @@
         currentRouteOptionsRenderSignature = '';
         currentRouteOptions = null;
         currentRouteCanonicalOptions = null;
+        sharedRouteGone = null;
         deactivateFavoriteRouteView();
         setRouteMode(false);
         setResultsPanelTitle('검색 결과');
@@ -46188,14 +46344,16 @@
         } else {
           clearPendingSharedRouteUrl();
         }
-        var routeInput = getActiveRouteModePlaceInput();
+        var routeBox = getActiveRouteModePlaceInput();
+        // The phone's search screen has its own box, also when it was opened over the routes.
+        var routeInput = mobileSearchScreen.open ? null : routeBox;
         var q = routeInput ? String(routeInput.value || '').trim() : searchInput.value.trim();
         if (!q) return;
         // The results show on the map screen.
         if (!routeInput) closeMobileSearchScreen();
         // v0.9.6 (P1-G): time from pressing search to the first route results.
         try { window.__sgSearchStartedAt = performance.now(); } catch (e) {}
-        var searchSurface = routeInput ? 'route_mode' : 'home_search';
+        var searchSurface = routeBox ? 'route_mode' : 'home_search';
         var requestId = ++placeSearchRequestSerial;
         if (isMobile()) setSheetState('sheet-half');
         if (searchInput) searchInput.value = q;
@@ -46620,7 +46778,9 @@
         });
       }
       window.addEventListener('resize', onPlaceSheetViewport);
-      window.addEventListener('sg:flags', function() { setTimeout(syncPlaceSheetMode, 0); });
+      window.addEventListener('sg:flags', function() { setTimeout(function() { syncHomeBar(); syncPlaceSheetMode(); }, 0); });
+      if (window.__SG_FLAGS) syncHomeBar();
+      if (typeof ResizeObserver === 'function' && headerEl) new ResizeObserver(syncMapTopCover).observe(headerEl);
       if (placeHistoryPopover) {
         // A tap on a row or its × keeps the box focused, so the keyboard stays up.
         placeHistoryPopover.addEventListener('mousedown', function(e) {
@@ -46672,11 +46832,15 @@
         });
       }
       if (routeTopPlaceLabel) {
+        routeTopPlaceLabel.addEventListener('mousedown', onRouteModePlaceInputMouseDown);
+        routeTopPlaceLabel.addEventListener('click', openSearchScreenFromRoutes);
         routeTopPlaceLabel.addEventListener('focus', onRouteModePlaceInputFocus);
         routeTopPlaceLabel.addEventListener('blur', onRouteModePlaceInputBlur);
         routeTopPlaceLabel.addEventListener('keydown', onRouteModePlaceInputKeydown);
       }
       if (routeBottomPlaceLabel) {
+        routeBottomPlaceLabel.addEventListener('mousedown', onRouteModePlaceInputMouseDown);
+        routeBottomPlaceLabel.addEventListener('click', openSearchScreenFromRoutes);
         routeBottomPlaceLabel.addEventListener('focus', onRouteModePlaceInputFocus);
         routeBottomPlaceLabel.addEventListener('blur', onRouteModePlaceInputBlur);
         routeBottomPlaceLabel.addEventListener('keydown', onRouteModePlaceInputKeydown);
@@ -46954,7 +47118,8 @@
       // A saved route opens on a single route with its map: it keeps the old screen. A shared one opens on its trip
       // (openSharedRouteTrip).
       function routeStepsWanted() {
-        return mobileRouteStepsOn() && !!resultsPanel && !!headerEl && headerEl.classList.contains('route-mode') &&
+        if (sharedRouteGone && !routeModeDirection) return mobileRouteStepsOn() && !!resultsPanel;
+        return mobileRouteStepsOn() && !!resultsPanel && !!headerEl && (headerEl.classList.contains('route-mode') || mobileSearchScreen.routes) &&
           !!(routeOptionsWrap && routeOptionsWrap.classList.contains('show')) &&
           !favoriteRouteState.active && !mapStopSheet.open;
       }
@@ -46978,13 +47143,15 @@
         if (routeLineEl) routeLineEl.hidden = !routeLine.view;
         if (routeLineBar) routeLineBar.hidden = !routeLine.view || !!routeLine.modal;
         if (routeLineCloseBtn) routeLineCloseBtn.hidden = !routeLine.view || !!routeLine.modal;
+        var gone = step === 'map' && !!sharedRouteGone, fromLink = sharedRouteState.active || gone;
+        document.body.classList.toggle('route-steps-gone', gone);
         if (routeTripBackBtn) {
           routeTripBackBtn.hidden = step !== 'map';
-          routeTripBackBtn.title = routeLine.view ? '뒤로' : (sharedRouteState.active ? '처음 화면' : '노선 목록');
-          routeTripBackBtn.setAttribute('aria-label', routeLine.view ? '뒤로 가기' : (sharedRouteState.active ? '처음 화면으로' : '노선 목록으로'));
+          routeTripBackBtn.title = routeLine.view ? '뒤로' : (fromLink ? '처음 화면' : '노선 목록');
+          routeTripBackBtn.setAttribute('aria-label', routeLine.view ? '뒤로 가기' : (fromLink ? '처음 화면으로' : '노선 목록으로'));
           if (!routeLine.view) routeTripBackBtn.style.opacity = '';
         }
-        if (routeTripFooter) routeTripFooter.hidden = step !== 'map' || !!routeLine.view;
+        if (routeTripFooter) routeTripFooter.hidden = step !== 'map' || !!routeLine.view || gone;
         if (routeTripMapBtns) routeTripMapBtns.hidden = step !== 'map';
         if (step === 'map' && resultsPanel) syncRouteTripMapButtons(resultsPanel.getBoundingClientRect().height, routeTripHeights());
         document.body.classList.toggle('route-steps-shared', step === 'map' && sharedRouteState.active);
@@ -47001,7 +47168,7 @@
       }
       // The list starts right under the header, whatever its height (two rows, one line, the wrapped site row).
       function syncRouteStepsTop() {
-        if (!resultsPanel || !headerEl) return;
+        if (!resultsPanel || !headerEl || mobileSearchScreen.routes) return;
         if (routeSteps.step !== 'list') { resultsPanel.style.removeProperty('--route-steps-top'); return; }
         // Rounded down: a list starting a fraction of a pixel below the header lets a row of the map show between.
         resultsPanel.style.setProperty('--route-steps-top', Math.floor(headerEl.getBoundingClientRect().bottom) + 'px');
@@ -47015,10 +47182,11 @@
           routeSteps.collapsed = false;
           routeSteps.departureOpen = false;
           routeSteps.stopsOpen = false;
-          routeSteps.step = 'list';
+          routeSteps.step = sharedRouteGone ? 'map' : 'list';
           resultsPanel.classList.remove('sheet-dragging');
           resultsPanel.style.height = '';
           applyRouteStepsClasses();
+          if (sharedRouteGone) { syncRouteTripSheet(); setSheetState('sheet-half'); }
           scheduleMainMapRelayout();
         }
         syncRouteStepsTop();
@@ -48512,7 +48680,7 @@
         // One step at a time: a stop on its own, the route's page, the trip, the list.
         if (leaveRouteLineStep()) return true;
         // A shared route came straight to its trip: behind it is the home screen, no list.
-        if (sharedRouteState.active) { goBackFromRouteOptions(); return true; }
+        if (sharedRouteState.active || sharedRouteGone) { goBackFromRouteOptions(); return true; }
         showRouteStepsList();
         var selected = routeOptionsWrap && routeOptionsWrap.querySelector('.route-option-card.selected');
         var option = selected ? getCurrentRouteOptionForCard(selected) : null;
@@ -50801,10 +50969,11 @@
         var mapRect = mapContainer.getBoundingClientRect();
         var sheetTop = (window.innerHeight || 0) - placeSheetBottom() - sheetHeight;
         var visible = Math.min(mapRect.bottom, sheetTop) - mapRect.top;
-        if (!(visible > 60)) visible = mapRect.height;
+        var cover = mapTopCover();
+        if (!(visible - cover > 60)) { visible = mapRect.height; cover = 0; }
         var point = projection.containerPointFromCoords(place);
         if (!point || !isFinite(point.x) || !isFinite(point.y)) { map.setCenter(place); return; }
-        map.panBy(Math.round(point.x - mapRect.width / 2), Math.round(point.y - (visible / 2 + PLACE_PIN_TIP_TO_MIDDLE)));
+        map.panBy(Math.round(point.x - mapRect.width / 2), Math.round(point.y - ((visible + cover) / 2 + PLACE_PIN_TIP_TO_MIDDLE)));
       }
       // A place from the list or the map: alone in the sheet with 출발/도착, the sheet half way up.
       function showPlaceAlone(index, lat, lng) {
@@ -51967,7 +52136,7 @@
           var depth = (routeView || !isPlaceSearchResultsState()) ? 1 + (places.length > 0 ? 1 : 0) : 1;
           // The phone's place results: a place shown alone is one more layer over the list.
           return depth + returns + (activeTransitPickerState ? 1 : 0) + (placeSheet.free && selectedPlaceIndex >= 0 ? 1 : 0) +
-            (routeSteps.step === 'map' ? (sharedRouteState.active ? 0 : 1) + (routeLine.view === 'stop' ? 2 : (routeLine.view ? 1 : 0)) : 0);
+            (routeSteps.step === 'map' ? (sharedRouteState.active || sharedRouteGone ? 0 : 1) + (routeLine.view === 'stop' ? 2 : (routeLine.view ? 1 : 0)) : 0);
         }
         // #97: the stops on the map are one layer, an open stop bubble one more.
         function mapStopsDepth() {
