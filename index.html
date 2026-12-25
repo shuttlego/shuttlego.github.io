@@ -9760,61 +9760,86 @@
     }
 
     /* Phone route results in two steps (switch mobile_route_steps). Step 1 (body.route-steps-list): the routes
-       cover the screen under the header, no map; the header has the start and the destination on two rows (one
-       line once the list scrolls), a small row with the site and the day and time, X to go back. Step 2
+       cover the screen under the header, no map; the header is one box with the start and the destination on two
+       rows (one line once the list scrolls), X to go back, and a grey strip with the site and the day and time;
+       a route's own page (노선정보) comes up over the list in a sheet of its own. Step 2
        (body.route-steps-map): the chosen route over the whole map, its trip in the sheet, '<' over the map, the
        total time and the arrival at the very bottom. */
     .route-steps-oneline, .route-trip-back-btn, .route-trip-footer, .route-trip-map-btns,
-    .route-line, .route-line-close-btn, .route-line-bar,
+    .route-line, .route-line-close-btn, .route-line-bar, .route-line-sheet, .route-line-sheet-dim,
     .route-step-body, .route-step-trip { display: none; }
     .route-steps-close-btn { display: none; }
     @media (max-width: 768px) {
-      /* Header, step 1 */
-      body.route-steps-list .header.route-mode { padding: 8px 12px 4px; gap: 2px; }
-      body.route-steps-list .header.route-mode .route-mode-header { grid-template-columns: minmax(0, 1fr) 36px; column-gap: 4px; row-gap: 6px; }
-      body.route-steps-list .route-mode-actions { grid-row: 1; width: 36px; gap: 0; }
+      /* Header, step 1: one box, 18px from the screen's edges. Its upper part (.route-mode-header) is white, its
+         lower part (.header-left) the grey strip. */
+      body.route-steps-list .header.route-mode { padding: 10px 18px; gap: 0; box-shadow: none; }
+      body.route-steps-list .header.route-mode .route-mode-header {
+        grid-template-columns: minmax(0, 1fr) 46px; column-gap: 0; row-gap: 0; box-sizing: border-box;
+        border: 1px solid #e3e6ea; border-bottom: 0; border-radius: 11px 11px 0 0; background: #fff;
+      }
+      body.route-steps-list .route-mode-actions { grid-row: 1; width: 46px; gap: 0; }
       body.route-steps-list #routeHeaderBackBtn,
       body.route-steps-list #routeProfileMenuTrigger { display: none !important; }
       body.route-steps-list .route-steps-close-btn:not([hidden]) {
-        display: grid; place-items: center; width: 36px; height: 38px; padding: 0;
-        border: 0; background: transparent; color: #374151; cursor: pointer;
+        display: grid; place-items: center; width: 46px; height: 44px; padding: 0;
+        border: 0; background: transparent; color: #4b5563; cursor: pointer;
       }
-      .route-steps-close-btn svg { width: 22px; height: 22px; }
-      body.route-steps-list .route-mode-swap-btn { width: 28px; top: 22px; color: #4b5563; font-size: 18px; }
-      body.route-steps-list .route-mode-swap-spacer { width: 28px; }
+      .route-steps-close-btn svg { width: 23px; height: 23px; }
+      body.route-steps-list .route-mode-left,
+      body.route-steps-list .route-mode-secondline { gap: 6px; padding-left: 9px; box-sizing: border-box; }
+      body.route-steps-list .route-mode-swap-btn {
+        top: 21px; width: 30px; height: 30px; font-size: 0;
+        background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 19V5M3.6 8.9L7.5 5l3.9 3.9M16.5 5v14M12.6 15.1l3.9 3.9 3.9-3.9'/%3E%3C/svg%3E") center/21px 21px no-repeat;
+      }
+      body.route-steps-list .route-mode-swap-spacer { width: 30px; }
       body.route-steps-list .route-mode-place-label,
-      body.route-steps-list .route-endpoint-trigger { min-height: 38px; padding-top: 8px; padding-bottom: 8px; border-color: #e5e7eb; background-color: #f9fafb; }
+      body.route-steps-list .route-endpoint-trigger {
+        height: 42px; min-height: 42px; padding: 0 0 0 23px; border: 0; border-radius: 0;
+        background-color: transparent; background-position: 0 center; background-size: 16px 16px; color: #374151; font-weight: 500;
+      }
+      /* Green and red rings on a pale ground, as at the ends of a card's rows. */
+      body.route-steps-list { --route-ring-start: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='8' fill='%23d8f3e2'/%3E%3Ccircle cx='8' cy='8' r='3.9' fill='%23fff' stroke='%2316a34a' stroke-width='2.4'/%3E%3C/svg%3E"); --route-ring-end: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='8' fill='%23fde0de'/%3E%3Ccircle cx='8' cy='8' r='3.9' fill='%23fff' stroke='%23e23b33' stroke-width='2.4'/%3E%3C/svg%3E"); }
+      body.route-steps-list #routeTopPlaceLabel,
+      body.route-steps-list #routeTopEndpointTrigger { border-bottom: 1px solid #eceef1; background-image: var(--route-ring-start); }
+      body.route-steps-list #routeBottomPlaceLabel,
+      body.route-steps-list #routeBottomEndpointTrigger { background-image: var(--route-ring-end); }
+      body.route-steps-list .route-endpoint-trigger .endpoint-trigger-action { gap: 7px; padding-right: 4px; color: #6b7280; font-size: 13px; font-weight: 600; }
+      body.route-steps-list .route-endpoint-trigger .endpoint-trigger-change { display: none; }
       body.route-steps-list .header.route-steps-collapsed .route-mode-left,
       body.route-steps-list .header.route-steps-collapsed .route-mode-secondline { display: none; }
       body.route-steps-list .header.route-steps-collapsed .route-steps-oneline:not([hidden]) { display: flex; grid-column: 1; grid-row: 1; min-width: 0; }
       .route-steps-oneline-text {
-        display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; height: 40px; padding: 0 12px;
-        border: 1px solid #e5e7eb; border-radius: 10px; background: #f9fafb; color: #111827;
-        font: inherit; font-size: 15px; font-weight: 700; text-align: left; cursor: pointer;
+        display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; height: 44px; padding: 0 0 0 14px;
+        border: 0; background: transparent; color: #374151;
+        font: inherit; font-size: 15.5px; font-weight: 500; text-align: left; cursor: pointer;
       }
       .route-steps-oneline-place { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .route-steps-oneline-place:last-child { flex: 1 1 auto; }
+      /* The start gives way first: the destination keeps its name as long as it takes no more than its share. */
+      .route-steps-oneline-place:last-child { flex: 0 0 auto; max-width: 42%; }
       .route-steps-oneline-arrow { flex: 0 0 auto; color: #9ca3af; font-weight: 400; }
-      .route-steps-dot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; border: 2.5px solid #16a34a; box-sizing: border-box; }
-      .route-steps-dot.is-end { border-color: #ef4444; }
-      /* The site and the day and time: small, the site on the left, the time on the right. */
-      body.route-steps-list .header.route-mode .header-controls { gap: 12px; justify-content: space-between; }
+      .route-steps-dot { flex: 0 0 auto; width: 16px; height: 16px; background: var(--route-ring-start) center/16px 16px no-repeat; }
+      .route-steps-dot.is-end { background-image: var(--route-ring-end); }
+      /* The grey strip: the site on the left, the day and time on the right, both dark grey. */
+      body.route-steps-list .header.route-mode .header-left {
+        flex: 1 1 100%; box-sizing: border-box; border: 1px solid #e3e6ea; border-radius: 0 0 11px 11px; background: #f6f7f8;
+      }
+      body.route-steps-list .header.route-mode .header-controls { gap: 12px; justify-content: space-between; padding: 0 14px; }
       body.route-steps-list .header.route-mode .header-left .site-selector-wrap { flex: 0 1 auto; min-width: 0; }
       body.route-steps-list .header.route-mode .header-left .departure-trigger { flex: 0 1 auto; margin-left: auto; }
       body.route-steps-list .header.route-mode .site-selector-trigger,
       body.route-steps-list .header.route-mode .departure-trigger {
-        width: auto; height: 32px; padding: 0 2px; gap: 5px;
+        width: auto; height: 40px; padding: 0; gap: 7px;
         border: 0; border-radius: 6px; background: transparent; box-shadow: none;
-        font-size: 14px; font-weight: 700;
+        color: #4b5563; font-size: 14px; font-weight: 500;
       }
-      body.route-steps-list .header.route-mode .site-selector-trigger { color: #111827; }
-      body.route-steps-list .header.route-mode .departure-trigger { color: #1428a0; }
       body.route-steps-list .header.route-mode .site-selector-trigger .site-trigger-arrow,
       body.route-steps-list .header.route-mode .departure-trigger .trigger-arrow,
+      body.route-steps-list .route-endpoint-trigger .endpoint-trigger-arrow,
       body.route-steps-list .route-sort-caret {
-        width: 6px; height: 6px; margin: -3px 2px 0 2px; border: 0; border-right: 1.8px solid currentColor; border-bottom: 1.8px solid currentColor;
+        width: 6px; height: 6px; margin: -3px 2px 0 0; border: 0; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor;
         transform: rotate(45deg);
       }
+      body.route-steps-list .departure-route-kind-badge { position: static; order: -1; color: #6b7280; font-size: 11.5px; }
       /* The list covers the screen under the header. */
       body.route-steps-list .results-panel {
         top: var(--route-steps-top, 120px); height: auto !important; max-height: none !important;
@@ -9823,24 +9848,34 @@
       body.route-steps-list .results-panel .sheet-drag-area { display: none; }
       body.route-steps-list .map-controls,
       body.route-steps-list #shuttleMessage { visibility: hidden; }
-      body.route-steps-list .route-sort-bar.show { padding: 12px 16px 4px; }
-      body.route-steps-list .route-sort-trigger {
-        gap: 6px; min-height: 28px; padding: 0 2px; border: 0; background: transparent; color: #111827; font-size: 14px; font-weight: 700;
+      /* How the routes are sorted stays at the top while they scroll under it. The search picks its own radius. */
+      body.route-steps-list .route-sort-bar.show {
+        position: sticky; top: 0; z-index: 6; padding: 5px 18px; border: solid #eceef1; border-width: 1px 0; background: #fff;
       }
-      body.route-steps-list .route-distance-trigger { border: 0; background: transparent; color: #6b7280; font-size: 13px; }
-      body.route-steps .route-options-wrap { padding: 4px 12px 20px; }
+      body.route-steps-list .route-sort-trigger {
+        gap: 7px; min-height: 32px; padding: 0; border: 0; background: transparent; color: #1f2937; font-size: 14px; font-weight: 600;
+      }
+      body.route-steps-list .route-distance-trigger,
+      body.route-steps-list .route-distance-popover { display: none !important; }
+      body.route-steps-list .route-options-wrap { padding: 0 0 20px; }
+      body.route-steps-list .route-options-wrap > :not(.route-option-card) { margin-left: 18px; margin-right: 18px; }
+      body.route-steps-list .route-options-wrap > :not(.route-option-card):first-child { margin-top: 12px; }
+      body.route-steps-list .btn-load-more-routes { width: calc(100% - 36px); }
       /* Cards */
       body.route-steps .route-option-card,
       body.route-steps .route-option-card.selected,
       body.route-steps .route-option-card:hover {
-        width: 100%; margin: 0 0 10px; padding: 14px 16px 16px;
-        border: 0; border-radius: 16px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+        position: relative; width: 100%; margin: 0 0 8px; padding: 16px 18px 18px;
+        border: 0; border-radius: 0; background: #fff; box-shadow: none;
       }
-      body.route-steps .route-option-card:not(.shuttle-transfer-card) .route-mode-row,
+      body.route-steps .route-option-card .route-mode-row,
       body.route-steps .route-option-card .route-detail,
       body.route-steps .route-option-card .route-detail-panel,
       body.route-steps .route-option-card .btn-route-detail { display: none !important; }
       body.route-steps .route-option-card .route-card-actions { margin-bottom: 2px; }
+      /* Favorite and share beside the total; with a badge (환승, 지각 5분) a line of their own over it. */
+      body.route-steps-list .route-option-card:not(.has-step-badges) .route-card-actions { position: absolute; top: 14px; right: 12px; z-index: 1; width: auto; margin: 0; }
+      body.route-steps-list .route-option-card.has-step-badges .route-card-actions { margin: -4px -6px 4px 0; width: auto; }
       body.route-steps .route-option-card .btn-route-favorite,
       body.route-steps .route-option-card .btn-route-share { border: 0; background: transparent; color: #4b5563; padding: 4px 6px; }
       body.route-steps .route-option-card .route-time-summary-body { display: block; margin-top: 12px; }
@@ -9887,25 +9922,67 @@
         color: #1428a0; font-size: 12.5px; font-weight: 700; line-height: 17px; letter-spacing: -0.02em; word-break: keep-all; overflow-wrap: anywhere;
       }
       .route-bar-name-line { position: absolute; top: -2px; width: 0; border-left: 2px dotted #1428a0; }
-      body.route-steps-list .route-step-body { display: block; margin-top: 16px; }
+      body.route-steps-list .route-step-body { display: block; margin-top: 14px; padding-top: 14px; border-top: 1px solid #eceef1; }
       body.route-steps-map .route-option-card.selected .route-step-trip { display: block; }
-      /* 셔틀 / 하차 / 도착 rows: the label, the place and its time, a line down to the next row. */
-      .route-step-row { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 10px; padding-bottom: 14px; }
+      /* The trip in short: 셔틀, 버스 or 지하철 with its icon where it is boarded, 하차 and 출발 with a ring, a thin line
+         down the icons. */
+      .route-step-row { position: relative; display: grid; grid-template-columns: 60px minmax(0, 1fr); column-gap: 12px; padding-bottom: 18px; color: #6b7280; }
       .route-step-row:last-child { padding-bottom: 0; }
-      .route-step-row.has-next::before {
-        content: ''; position: absolute; left: 16px; top: 24px; bottom: 2px; width: 2px; border-radius: 1px; background: #d1d5db;
+      .route-step-row.has-next::before { content: ''; position: absolute; left: 8px; top: 12px; bottom: -12px; width: 1px; background: #dfe2e6; }
+      .route-step-row.is-first::after { content: ''; position: absolute; left: 8px; top: -14px; height: 14px; width: 1px; background: #dfe2e6; }
+      .route-step-label { position: relative; z-index: 1; align-self: start; display: flex; align-items: center; gap: 5px; height: 24px; font-size: 14.5px; font-weight: 700; letter-spacing: -0.03em; color: inherit; white-space: nowrap; }
+      .route-step-mark { flex: 0 0 auto; display: grid; place-items: center; width: 17px; height: 24px; background: #fff; }
+      .route-step-mark .route-line-bus { display: block; width: 17px; height: 17px; color: inherit; }
+      .route-step-row.is-stop .route-step-mark::before, .route-step-row.is-start .route-step-mark::before {
+        content: ''; box-sizing: border-box; width: 11px; height: 11px; border: 2.6px solid currentColor; border-radius: 50%; background: #fff;
       }
-      .route-step-row.is-next-bus::before { background: #1428a0; }
-      .route-step-row.is-way::before { top: 0; background: repeating-linear-gradient(#cbd5e1 0 3px, transparent 3px 7px); }
-      .route-step-label { position: relative; z-index: 1; align-self: start; padding-top: 1px; background: #fff; font-size: 14px; font-weight: 800; line-height: 20px; color: #374151; white-space: nowrap; }
-      .route-step-row.is-way .route-step-label { background: transparent; }
-      .route-step-row.is-shuttle .route-step-label { color: #1428a0; }
-      .route-step-row.is-arrive .route-step-label { color: #ef4444; }
-      .route-step-row.is-start .route-step-label { color: #16a34a; }
-      .route-step-main { min-width: 0; }
-      .route-step-title { display: flex; align-items: baseline; gap: 10px; }
-      .route-step-name { flex: 1 1 auto; min-width: 0; font-size: 15.5px; font-weight: 700; line-height: 20px; color: #111827; overflow-wrap: anywhere; }
-      .route-step-time { flex: 0 0 auto; font-size: 14px; color: #4b5563; font-variant-numeric: tabular-nums; }
+      .route-step-row.is-start { color: #16a34a; }
+      .route-step-row.is-bus { color: #1428a0; }
+      .route-step-row.is-transit-bus { color: #6f5ae8; }
+      .route-step-row.is-subway { color: var(--subway-color, #e84c9b); }
+      .route-step-row.is-subway .route-step-mark::before { content: ''; width: 17px; height: 17px; background: currentColor; -webkit-mask: var(--ride-train-glyph) center/17px 17px no-repeat; mask: var(--ride-train-glyph) center/17px 17px no-repeat; }
+      .route-step-main { min-width: 0; color: #4b5563; }
+      .route-step-title { display: flex; align-items: flex-start; gap: 10px; }
+      .route-step-name { flex: 1 1 auto; min-width: 0; padding: 2px 0; font-size: 15px; font-weight: 600; line-height: 20px; color: #111827; overflow-wrap: anywhere; }
+      .route-step-time { flex: 0 0 auto; font-size: 14px; line-height: 24px; color: #4b5563; font-variant-numeric: tabular-nums; }
+      /* The shuttle's name and, at the other end of its line, its own page in a sheet over the list. */
+      .route-step-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 5px; }
+      .route-step-line .route-step-route-slot { flex: 0 1 auto; min-width: 0; margin-top: 0; }
+      .route-step-line-btn {
+        position: relative; flex: 0 0 auto; height: 28px; padding: 0 11px; border: 1px solid #d5d9df; border-radius: 999px; background: #fff;
+        color: #374151; font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent;
+      }
+      .route-step-line-btn::after { content: ''; position: absolute; inset: -8px -10px; }
+      .route-step-line-btn:active { background: #f3f4f6; }
+      /* The shuttle's departures, a line each: the card's and those before and after it. */
+      .step-run-date { margin-top: 9px; font-size: 13px; line-height: 1.4; color: #6b7280; font-variant-numeric: tabular-nums; }
+      .step-run-list { margin-top: 6px; border: 1px solid #e3e6ea; border-radius: 12px; overflow: hidden; }
+      .step-run {
+        box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; width: 100%; min-height: 38px;
+        margin: 0; padding: 6px 10px; border: 0; background: #fff; font: inherit; font-size: 13px; line-height: 20px; text-align: left; color: #6b7280;
+        font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent;
+      }
+      .step-run + .step-run { border-top: 1px solid #eef0f3; }
+      button.step-run { cursor: pointer; }
+      button.step-run:active { background: #f7f8fa; }
+      .step-run.is-shown { background: #f0f3ff; }
+      .step-run-time { min-width: 45px; font-size: 15px; font-weight: 600; color: #374151; }
+      .step-run.is-shown .step-run-time { font-weight: 800; color: #1428a0; }
+      .step-run-blank { display: block; width: 38px; height: 12px; border-radius: 4px; background: #e8ebef; }
+      .step-run-date .step-run-blank { display: inline-block; width: 54px; }
+      .step-run-bus { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; min-width: 0; }
+      .step-run-class { padding: 0 6px; border-radius: 5px; background: #e9ecf0; color: #4b5563; font-size: 12px; font-weight: 600; line-height: 19px; white-space: nowrap; }
+      .step-run-class.is-wide { background: #fdf0dc; color: #9a5b00; }
+      .step-run-class.is-small { background: #e3f4ec; color: #0f7a4d; }
+      .step-run-count { font-weight: 600; color: #374151; }
+      .step-run-state { white-space: nowrap; }
+      .step-run-state.is-off { font-weight: 700; color: #d92d20; }
+      .step-run-state.is-muted { color: #9ca3af; }
+      .route-step-ride { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; font-size: 13.5px; }
+      .route-step-ride .route-trip-ride-name { padding: 2px 8px; border-radius: 7px; font-size: 13px; }
+      .route-step-way { margin-top: 6px; font-size: 13.5px; }
+      .route-step-row .route-trip-mode-row { margin-top: 7px; }
+      .route-step-row .route-trip-mode-row ~ .route-trip-leg-text { margin-top: 8px; }
       .route-step-route-slot, .route-trip-route-slot { margin-top: 8px; }
       .route-step-route-slot .card-main, .route-trip-route-slot .card-main { display: block; margin: 0; padding: 0; }
       .route-option-card .route-step-route-slot .route-name,
@@ -9916,9 +9993,11 @@
       .route-step-route-slot .route-name-text, .route-trip-route-slot .route-name-text {
         white-space: normal !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: anywhere;
       }
-      .route-option-card .route-step-route-slot .route-meta { margin-top: 6px; font-size: 13px; color: #6b7280; }
-      /* In the trip the route's name in white on the navy of the stop pin, with nothing under it but the day's run. */
+      /* The route's name in white on the navy of the stop pin, with nothing under it but the day's run (where the bus
+         is now is for the map to say). */
+      .route-option-card .route-step-route-slot .route-name,
       .route-option-card .route-trip-route-slot .route-name { border-color: #1428a0; background: #1428a0; color: #fff; }
+      .route-option-card .route-step-route-slot .route-name { padding: 2px 8px; font-size: 13.5px; }
       /* Its '>': a tap on the badge opens the route's page (every stop of the line). */
       body.route-steps-map .route-option-card.selected .route-trip-route-slot .route-name[role="button"] { flex-wrap: nowrap; cursor: pointer; }
       .route-trip-route-slot .route-name[role="button"] .route-name-text { min-width: 0; }
@@ -9926,10 +10005,8 @@
         content: ''; flex: 0 0 auto; width: 7px; height: 7px; margin: 0 2px 0 1px;
         border-top: 2px solid currentColor; border-right: 2px solid currentColor; transform: rotate(45deg);
       }
+      .route-option-card .route-step-route-slot .card-title-wrap .route-meta,
       .route-option-card .route-trip-route-slot .card-title-wrap .route-meta { display: none; }
-      .route-step-bus-info { margin-top: 6px; font-size: 13.5px; color: #374151; }
-      .route-step-bus-next { margin-top: 3px; font-size: 13.5px; color: #6b7280; }
-      .route-step-bus-next-time { color: #374151; font-weight: 700; font-variant-numeric: tabular-nums; }
       /* 도보 or 대중교통 for the walk */
       .route-step-mode { display: inline-flex; padding: 3px; border-radius: 999px; background: #f1f3f6; }
       .route-step-mode-btn {
@@ -9938,7 +10015,6 @@
         font: inherit; font-size: 13.5px; font-weight: 700; white-space: nowrap; cursor: pointer;
       }
       .route-step-mode-btn.active { background: #fff; color: #111827; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.16); }
-      .route-step-walk-text { margin-top: 8px; font-size: 13.5px; color: #4b5563; }
       .route-step-spinner {
         width: 12px; height: 12px; flex: 0 0 auto; border: 2px solid #94a3b8; border-right-color: transparent; border-radius: 50%;
         box-sizing: border-box; animation: routeModeBtnSpin 0.8s linear infinite;
@@ -9950,22 +10026,32 @@
         font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
       }
       .route-step-policy-btn.active { border-color: #6f5ae8; background: #f1eefe; color: #5b45d6; }
-      .route-step-transit-status { display: flex; align-items: center; gap: 8px; padding: 10px 2px; font-size: 13.5px; color: #4b5563; }
-      .route-step-transit-status.is-muted { color: #6b7280; }
-      .route-step-transit-retry { border: 0; background: none; color: #1428a0; font: inherit; font-weight: 700; padding: 0; cursor: pointer; }
-      .route-step-transit-list { display: flex; flex-direction: column; gap: 6px; }
-      .route-step-transit-opt {
-        display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; grid-template-areas: 'radio title end' 'radio sub end';
-        align-items: center; column-gap: 10px; row-gap: 2px; width: 100%; padding: 10px 12px;
-        border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; text-align: left; font: inherit; color: #111827; cursor: pointer;
+      /* The ways by bus and train: the box and the lines of the shuttle's departures (.step-run), in the colour of the ride. */
+      .route-step-transit-status {
+        display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 40px; padding: 6px 10px;
+        border: 1px solid #e3e6ea; border-radius: 12px; font-size: 13px; line-height: 20px; color: #4b5563;
       }
-      .route-step-transit-opt.active { border-color: #6f5ae8; box-shadow: 0 0 0 1px #6f5ae8 inset; }
-      .route-step-radio { grid-area: radio; width: 18px; height: 18px; border: 2px solid #cbd5e1; border-radius: 50%; box-sizing: border-box; }
-      .route-step-transit-opt.active .route-step-radio { border: 5px solid #6f5ae8; }
-      .route-step-transit-title { grid-area: title; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; font-size: 13.5px; font-weight: 700; }
-      .route-step-transit-sub { grid-area: sub; font-size: 12.5px; color: #6b7280; }
-      .route-step-transit-end { grid-area: end; font-size: 14px; font-weight: 800; color: #111827; font-variant-numeric: tabular-nums; white-space: nowrap; }
-      .route-step-transit-more { margin-top: 6px; padding: 6px 2px; border: 0; background: none; color: #4b5563; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+      .route-step-transit-status.is-muted { color: #6b7280; }
+      .route-step-transit-retry { flex: 0 0 auto; margin-left: auto; border: 0; background: none; color: #1428a0; font: inherit; font-weight: 700; padding: 0; cursor: pointer; }
+      .route-step-transit .step-run-list { margin-top: 0; }
+      .route-step-transit-opt.active { background: #f4f1ff; }
+      .route-step-transit-opt.active .step-run-time { font-weight: 800; color: #5b45d6; }
+      .route-step-transit-opt .route-transit-option-title-arrow { display: none; }
+      .route-step-transit-opt .route-transit-option-title-segment {
+        padding: 0 6px; border-radius: 5px; background: #ebe7fd; color: #5b45d6; font-size: 12px; font-weight: 600; line-height: 19px; white-space: nowrap;
+      }
+      .route-step-transit-opt .route-transit-option-title-segment.subway { background: #eef0f3; background: color-mix(in srgb, var(--subway-color, #4b5563) 15%, #fff); color: var(--subway-color-dark, #4b5563); }
+      .route-step-transit-opt .route-transit-option-title-segment.fallback { background: #e9ecf0; color: #4b5563; }
+      .route-step-transit-opt { grid-template-columns: auto minmax(min-content, 1fr) auto; }
+      .route-step-transit-opt .step-run-state { overflow: hidden; }
+      /* "총 6분 · 도보 4분": a dot after each, the one at the end of a line cut off, also where the line is broken. */
+      .route-step-transit-line { display: flex; flex-wrap: wrap; justify-content: flex-end; margin-right: -11px; }
+      .route-step-transit-line > span::after { content: '·'; display: inline-block; width: 11px; text-align: center; }
+      .route-step-transit-more {
+        display: block; width: 100%; min-height: 38px; margin: 0; padding: 6px 10px; border: 0; border-top: 1px solid #eef0f3; background: #fff;
+        color: #4b5563; font: inherit; font-size: 13px; font-weight: 600; line-height: 20px; text-align: center; cursor: pointer; -webkit-tap-highlight-color: transparent;
+      }
+      .route-step-transit-more:active { background: #f7f8fa; }
       .route-step-transit-note { margin-top: 6px; font-size: 12px; color: #9ca3af; }
       /* Step 2: the whole map, '<' over it, the trip in the sheet, the footer */
       body.route-steps-map .header { display: none !important; }
@@ -9989,6 +10075,14 @@
       body.route-steps-map .route-option-card.selected .route-card-actions { margin-top: 0; }
       body.route-steps-map .route-option-card.selected .btn-route-favorite,
       body.route-steps-map .route-option-card.selected .btn-route-share { padding-top: 0; }
+      /* A shared link's trip: when it was shared and the way to a new search in their place. */
+      body.route-steps-shared .route-option-card .btn-route-favorite,
+      body.route-steps-shared .route-option-card .btn-route-share { display: none; }
+      .route-shared-line { display: flex; flex: 1 1 auto; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+      .route-shared-line-time { color: #6b7280; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+      .route-shared-line-btn { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; padding: 6px 12px 6px 10px; border: 1px solid #d5dbf3; border-radius: 16px; background: #fff; color: #1428a0; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+      .route-shared-line-btn svg { width: 14px; height: 14px; }
+      .route-shared-note { margin-top: 8px; color: #6b7280; font-size: 13px; line-height: 1.5; }
       body.route-steps-map .map-controls { visibility: hidden; }
       .route-trip-back-btn:not([hidden]) {
         position: fixed; top: 12px; left: 12px; z-index: 30;
@@ -10029,6 +10123,13 @@
       .route-trip-whole-btn { left: 12px; opacity: 0; visibility: hidden; transition: opacity .2s ease, visibility 0s linear .2s; }
       .route-trip-whole-btn.is-shown { opacity: 1; visibility: visible; transition: opacity .2s ease; }
       .route-trip-locate-btn { right: 12px; }
+      /* The arrival report, left of it, in the look of the home map's button (.btn-arrival-report). */
+      .route-trip-report-btn:not([hidden]) {
+        right: 62px; display: inline-flex; align-items: center; justify-content: center; width: auto; padding: 0 16px; border-radius: 18px;
+        background: #1428A0; color: #fff; font: inherit; font-size: 13px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap;
+        box-shadow: 0 8px 18px rgba(20, 40, 160, 0.22);
+      }
+      .route-trip-report-btn[hidden] { display: none; }
       .route-trip-depart { display: flex; align-items: center; gap: 10px; margin: 14px -18px 0; padding: 12px 18px; border-top: 8px solid #f2f4f7; border-bottom: 1px solid #eef0f3; }
       .route-trip-depart-text { flex: 1 1 auto; min-width: 0; font-size: 14px; color: #4b5563; }
       .route-trip-depart-btn, .route-trip-stops-btn {
@@ -10069,7 +10170,7 @@
       /* Where the shuttle is left and what follows is not known yet: the ring its stop has on the map. */
       .route-trip-ring { position: relative; z-index: 1; align-self: center; box-sizing: border-box; width: 14px; height: 14px; border: 3px solid #111827; border-radius: 50%; background: #fff; }
       .route-trip-point-main { min-width: 0; font-size: 15.5px; font-weight: 700; color: #111827; line-height: 1.35; overflow-wrap: anywhere; }
-      .route-trip-point-role { margin-left: 6px; font-weight: 600; color: #4b5563; }
+      .route-trip-point-role { font-weight: 600; color: #4b5563; white-space: nowrap; }
       .route-trip-point-time { font-size: 14px; color: #4b5563; font-variant-numeric: tabular-nums; }
       .route-trip-leg { min-height: 34px; }
       .route-trip-line { position: absolute; top: -2px; bottom: -2px; left: 50%; width: 4px; margin-left: -2px; border-radius: 2px; background: #cbd5e1; }
@@ -10102,6 +10203,8 @@
       .route-trip-leg.is-rest .route-trip-line { top: -3px; }
       /* 도보 or 대중교통, and beside it 버스+지하철 or 지하철 sliding out */
       .route-trip-mode-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+      /* The box under the buttons says they are being looked up; in the button it pushed the kinds to a second line. */
+      .route-trip-mode-row .route-step-spinner { display: none; }
       .route-trip-mode-row ~ .route-trip-leg-text { margin-top: 10px; }
       .route-trip-mode-row .route-step-mode, .route-trip-policy .route-step-policy { display: inline-flex; gap: 0; margin: 0; padding: 3px; border-radius: 999px; background: #f1f3f6; }
       .route-trip-mode-row .route-step-mode-btn, .route-trip-policy .route-step-policy-btn {
@@ -10135,26 +10238,13 @@
          class with its seats). */
       .route-trip-run-box { padding: 14px 14px 12px; border: 1px solid #e3e6eb; border-radius: 14px; }
       .route-trip-run-box .route-trip-route-slot { margin-top: 0; }
-      .route-trip-vehicle { margin-top: 10px; font-size: 13.5px; color: #374151; }
-      .route-trip-vehicle[hidden] { display: none; }
-      .route-trip-vehicle .route-vehicle-row { font-size: 13.5px; line-height: 1.6; color: #374151; }
-      .route-trip-vehicle .route-vehicle-title { margin-bottom: 2px; font-size: 12.5px; color: #6b7280; }
-      .route-trip-vehicle .route-vehicle-status, .route-trip-vehicle .route-vehicle-class { margin-left: 5px; font-size: 11.5px; }
-      .route-trip-run-date { color: #6b7280; font-weight: 600; }
-      /* "운행 정보 확인중" with the turning mark after it. */
-      .route-trip-vehicle .route-vehicle-loading::before { display: none; }
-      .route-trip-vehicle .route-vehicle-loading::after {
-        content: ''; display: inline-block; width: 9px; height: 9px; margin-left: 6px; border: 1.5px solid #cbd5e1;
-        border-top-color: #3347bd; border-radius: 50%; animation: routeVehicleSpin .8s linear infinite; vertical-align: -1px;
-      }
       .route-trip-notes { margin-top: 12px; font-size: 12px; line-height: 1.6; color: #9ca3af; }
       /* The route's page over the trip (the badge's '>'): its name, site and days, first and last departure, every
          departure, every stop. At full height the bar on top takes the place of the sheet's own title. A stop of
          it (.route-line-stop-view): the bar, the stop on the map and a low sheet with its crowding and arrival. */
       body.route-line-view #routeOptionsWrap { display: none; }
-      /* A trip with a change says its shuttles in the bar and in their boxes: not once more over them. */
-      body.route-steps-map .route-option-card.shuttle-transfer-card > .card-main,
-      body.route-steps-map .route-option-card.shuttle-transfer-card > .route-mode-row { display: none; }
+      /* A trip with a change says its shuttles in the bar and in their rows or boxes: not once more over them. */
+      body.route-steps .route-option-card.shuttle-transfer-card > .card-main { display: none; }
       body.route-line-view .results-list-wrap { padding-bottom: 0; }
       body.route-line-view .route-trip-whole-btn { display: none; }
       .route-line:not([hidden]) { display: block; color: #111827; }
@@ -10164,48 +10254,52 @@
       .route-line-sub, .route-line-run { padding: 0 18px; font-size: 13.5px; line-height: 1.6; color: #6b7280; }
       .route-line-run { color: #374151; font-variant-numeric: tabular-nums; }
       .route-line-run b { font-weight: 800; color: #111827; }
-      /* "3대 운행 중" folds the list of them under it in and out. */
-      .route-line-running-btn {
-        position: relative; display: inline-flex; align-items: center; gap: 7px; padding: 0; border: 0; background: none;
-        color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
-      }
-      .route-line-running-btn::after { content: ''; position: absolute; inset: -12px -14px -12px -8px; }
-      .route-line-buses { margin: 10px 18px 2px; border: 1px solid #dbe3f8; border-radius: 10px; background: #fff; overflow: hidden; }
-      .route-line-buses[hidden] { display: none; }
-      .route-line-bus-row {
-        display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 54px; padding: 8px 12px;
-        border: 0; background: none; color: #111827; font: inherit; text-align: left; -webkit-tap-highlight-color: transparent;
-      }
-      button.route-line-bus-row { cursor: pointer; }
-      .route-line-bus-row + .route-line-bus-row { border-top: 1px solid #e8edf8; }
-      .route-line-bus-row.is-current { background: #e6ecff; box-shadow: inset 3px 0 0 #1428a0; }
-      /* The icon as it is on the map: navy for the one looked at. */
-      .route-line-bus-mark {
-        flex: 0 0 auto; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 28px; height: 28px;
-        border: 2px solid #1428a0; border-radius: 50%; background: #fff; color: #1428a0;
-      }
-      .route-line-bus-mark svg { display: block; width: 16px; height: 16px; color: inherit; }
-      .route-line-bus-row.is-current .route-line-bus-mark { background: #1428a0; color: #fff; }
-      .route-line-bus-main { flex: 1 1 auto; min-width: 0; font-size: 15px; line-height: 1.35; font-variant-numeric: tabular-nums; }
-      .route-line-bus-main b { font-weight: 700; }
-      .route-line-bus-row.is-current .route-line-bus-main b { font-weight: 800; }
-      .route-line-bus-main span { display: block; font-size: 12.5px; color: #6b7280; }
-      .route-line-bus-seats { flex: 0 0 auto; font-size: 13.5px; color: #4b5563; font-variant-numeric: tabular-nums; }
-      .route-line-bus-seats b { font-size: 15px; font-weight: 800; color: #1428a0; }
       .route-line-times-btn {
         display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 12px; padding: 12px 20px 12px 18px;
-        border: 0; border-top: 1px solid #eef0f3; border-bottom: 1px solid #eef0f3; background: #fff; color: #111827;
-        font: inherit; font-size: 14px; font-weight: 700; text-align: left; cursor: pointer;
+        border: 0; border-top: 1px solid #eef0f3; background: #fff; color: #111827;
+        font: inherit; font-size: 14px; font-weight: 700; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
       }
+      div.route-line-times-btn { cursor: default; box-sizing: border-box; }
       .route-line-times-count { margin-left: 5px; color: #6b7280; font-weight: 500; }
-      .route-line-times { padding: 12px 18px 14px; background: #f8fafc; border-bottom: 1px solid #eef0f3; }
-      .route-line-times[hidden] { display: none; }
-      .route-line-times .route-detail-panel { display: block; margin: 0; padding: 0; border-top: 0; }
-      .route-line-times .route-detail-panel .departure-times { gap: 8px 4px; margin: 0 -6px; font-size: 15px; color: #1f2937; }
-      .route-line-times .route-detail-panel .departure-times .time-item,
-      .route-line-times .route-detail-panel .departure-times .time-item-extra { padding: 4px 6px; border-radius: 6px; font-variant-numeric: tabular-nums; }
-      .route-line-times .route-detail-panel .departure-legend { font-size: 12px; }
-      .route-line-times .route-detail-panel .route-detail-hint { text-align: left; }
+      /* A departure a row: when it leaves, its days, the kinds of its buses and their number, how it stands. Under the
+         one chosen whose buses they are. */
+      .route-line-times { border-bottom: 1px solid #eef0f3; }
+      .route-line-dep { border-top: 1px solid #f0f2f5; }
+      .route-line-dep.is-looked { background: #f7f9ff; }
+      .route-line-dep.is-chosen { background: #f0f3ff; box-shadow: inset 3px 0 0 #1428a0; }
+      .route-line-dep-head {
+        display: flex; align-items: flex-start; gap: 12px; box-sizing: border-box; width: 100%; min-height: 45px; padding: 11px 18px;
+        border: 0; background: none; color: #4b5563; font: inherit; font-size: 13px; line-height: 22px; text-align: left; cursor: pointer;
+        font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent;
+      }
+      .route-line-dep-head:active { background: rgba(20, 40, 160, 0.05); }
+      .route-line-dep-time { flex: 0 0 46px; font-size: 16px; font-weight: 700; color: #111827; }
+      .route-line-dep.is-chosen .route-line-dep-time { font-weight: 800; color: #1428a0; }
+      .route-line-dep.is-over .route-line-dep-time { color: #9ca3af; }
+      .route-line-dep-tags { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; min-width: 0; min-height: 22px; }
+      .route-line-dep-when {
+        box-sizing: border-box; padding: 0 5px; border: 1px solid #cbd2dc; border-radius: 5px; background: #fff; color: #4b5563;
+        font-size: 12px; font-weight: 600; line-height: 17px; white-space: nowrap;
+      }
+      .route-line-dep-when.is-extra { border-color: #9fb0f0; color: #1428a0; }
+      .route-line-dep-state { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; min-height: 22px; color: #6b7280; white-space: nowrap; }
+      .route-line-dep-state .route-line-bus { width: 15px; height: 15px; }
+      .route-line-dep-state.is-go, .route-line-dep-info .is-go { font-weight: 700; color: #1428a0; }
+      .route-line-dep-state.is-off, .route-line-dep-info .is-off { font-weight: 700; color: #d92d20; }
+      .route-line-dep-state.is-muted { color: #9ca3af; }
+      .route-line-dep-info { padding: 0 18px 11px 76px; margin-top: -3px; font-size: 13px; line-height: 1.45; color: #4b5563; font-variant-numeric: tabular-nums; }
+      .route-line-dep-info > div { display: flex; align-items: baseline; gap: 6px; padding: 2px 0; }
+      .route-line-dep-info > div > span:not(.step-run-class) { min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+      .route-line-dep-info .step-run-class { flex: 0 0 auto; }
+      .route-line-dep-info .is-go, .route-line-dep-info .is-off { flex: 0 0 auto; margin-left: auto; white-space: nowrap; }
+      .route-line-dep-info .is-current { font-weight: 700; color: #111827; }
+      .route-line-dep-info .is-note { color: #6b7280; }
+      .route-line-dep-info .route-vehicle-app-open { flex: 0 0 auto; }
+      .route-line-dep-loading::after {
+        content: ''; align-self: center; width: 9px; height: 9px; border: 1.5px solid #cbd5e1;
+        border-top-color: #3347bd; border-radius: 50%; animation: routeVehicleSpin .8s linear infinite;
+      }
+      .route-line-times-note { padding: 10px 18px 12px; border-top: 1px solid #f0f2f5; font-size: 12px; line-height: 1.5; color: #64748b; }
       /* The stops along the line: a rail at the left, every stop alike. */
       .route-line-stops { padding: 8px 0 28px; font-size: 14px; line-height: 1.45; }
       .route-line-stops .route-stop-columns { padding: 0 18px 4px 46px; font-size: 12.5px; }
@@ -10251,6 +10345,34 @@
       .route-line-bar-title .route-line-bus { width: 19px; height: 19px; }
       .route-line-bar-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       body.route-line-stop-view .route-line-bar-title { justify-content: center; }
+      /* The page over the list (노선정보 on a card of step 1): a sheet from the bottom over a dark ground, no map. Its
+         name in the middle, X beside it; only what is under the name scrolls. */
+      .route-line-sheet-dim:not([hidden]) {
+        display: block; position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.5); opacity: 0;
+        transition: opacity .24s ease; touch-action: none; -webkit-tap-highlight-color: transparent;
+      }
+      .route-line-sheet:not([hidden]) {
+        display: flex; flex-direction: column; position: fixed; left: 0; right: 0; bottom: 0; z-index: 41; box-sizing: border-box;
+        max-height: 76vh; border-radius: 20px 20px 0 0; background: #fff; outline: none; overflow: hidden;
+        transform: translateY(100%); transition: transform .26s cubic-bezier(.22, .8, .3, 1); will-change: transform;
+      }
+      .route-line-sheet-dim.is-open { opacity: 1; }
+      .route-line-sheet.is-open { transform: none; }
+      .route-line-sheet.is-dragging { transition: none; }
+      .route-line-sheet-top { flex: 0 0 auto; position: relative; padding: 24px 56px 14px; border-bottom: 1px solid #eceef1; text-align: center; touch-action: none; }
+      .route-line-sheet-top::before { content: ''; position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #d8dbe0; }
+      .route-line-sheet-close {
+        position: absolute; top: 20px; right: 16px; display: grid; place-items: center; width: 34px; height: 34px; padding: 0;
+        border: 0; border-radius: 50%; background: #f1f2f4; color: #1f2937; cursor: pointer; -webkit-tap-highlight-color: transparent;
+      }
+      .route-line-sheet-close svg { width: 17px; height: 17px; }
+      .route-line-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: env(safe-area-inset-bottom); }
+      .route-line-sheet .route-line-title { position: static; justify-content: center; padding: 0 0 4px; background: none; }
+      .route-line-sheet .route-line-name { font-size: 18.5px; }
+      .route-line-sheet .route-line-sub, .route-line-sheet .route-line-run { padding: 0; }
+      .route-line-sheet .route-line-times-btn { margin-top: 0; border-top: 0; }
+      .route-line-sheet .route-line-stops .route-stop-item { cursor: default; }
+      @media (prefers-reduced-motion: reduce) { .route-line-sheet:not([hidden]), .route-line-sheet-dim:not([hidden]) { transition: none; } }
       /* The trip on the map (drawRouteTripMarks), and a route's whole line (drawRouteLineMarks). The start and arrival pins stand on the ends of the line by their
          tips; a white ring with a black edge where the shuttle is boarded and left. #map[data-trip-zoom] says how
          close the map is: 1 shows the route's name in a bubble at its boarding stop, 2 the stops on the way too,
@@ -10307,11 +10429,11 @@
       .trip-route-bubble-text { max-width: 142px; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
       #map[data-trip-zoom="1"] .trip-route-bubble,
       #map[data-trip-zoom="2"] .trip-route-bubble { opacity: 1; visibility: visible; transition: opacity .18s ease; }
-      /* A bus on the road: from far its icon alone, closer the seats left, closer still when it left (syncRouteTripBuses). */
+      /* A bus on the road: from far its icon alone, closer when it left, closer still the seats left (syncRouteTripBuses). */
       #map .live-bus-seats, #map .live-bus-time { opacity: 0; pointer-events: none; transition: opacity .18s ease; }
-      #map[data-bus-zoom="1"] .live-bus-seats,
-      #map[data-bus-zoom="2"] .live-bus-seats,
-      #map[data-bus-zoom="2"] .live-bus-time { opacity: 1; pointer-events: auto; }
+      #map[data-bus-zoom="1"] .live-bus-time,
+      #map[data-bus-zoom="2"] .live-bus-time,
+      #map[data-bus-zoom="2"] .live-bus-seats { opacity: 1; pointer-events: auto; }
       .shuttle-label-anchor.clickable .trip-route-bubble { pointer-events: auto; cursor: pointer; }
       .shuttle-label-anchor.clickable .trip-route-bubble::after {
         content: ''; flex: 0 0 auto; width: 6px; height: 6px; margin-right: 1px;
@@ -12716,7 +12838,7 @@
     }
   </style>
   <link rel="stylesheet" href="ads.css?v=4" />
-  <link rel="stylesheet" href="vehicle-positions.css?v=15" />
+  <link rel="stylesheet" href="vehicle-positions.css?v=16" />
 </head>
 <body>
   <header class="header">
@@ -13312,10 +13434,21 @@
       </button>
     </div>
     <div class="route-trip-dim" id="routeTripDim" hidden aria-hidden="true"></div>
+    <div class="route-line-sheet-dim" id="routeLineSheetDim" hidden aria-hidden="true"></div>
+    <section class="route-line-sheet" id="routeLineSheet" role="dialog" aria-modal="true" aria-label="노선 정보" tabindex="-1" hidden>
+      <div class="route-line-sheet-top" id="routeLineSheetTop">
+        <div id="routeLineSheetHead"></div>
+        <button type="button" class="route-line-sheet-close" id="routeLineSheetClose" title="닫기" aria-label="노선 정보 닫기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+        </button>
+      </div>
+      <div class="route-line-sheet-body" id="routeLineSheetBody"></div>
+    </section>
     <div class="route-trip-map-btns" id="routeTripMapBtns" hidden>
       <button type="button" class="route-trip-map-btn route-trip-whole-btn" id="routeTripWholeBtn" title="전체 경로" aria-label="전체 경로 보기" aria-hidden="true" tabindex="-1">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4" cy="19" r="1.4" fill="currentColor" stroke="none"></circle><path d="M7 19h8.5a2.5 2.5 0 0 0 0-5H8a2.5 2.5 0 0 1 0-5h5"></path><path d="M17.5 2.8a3 3 0 0 0-3 3c0 2.3 3 5.2 3 5.2s3-2.9 3-5.2a3 3 0 0 0-3-3z" fill="currentColor" stroke="none"></path><circle cx="17.5" cy="5.8" r="1.1" fill="#fff" stroke="none"></circle></svg>
       </button>
+      <button type="button" class="route-trip-map-btn route-trip-report-btn" id="routeTripReportBtn" title="도착 시간 제보" aria-label="도착 시간 제보하기" hidden>제보</button>
       <button type="button" class="route-trip-map-btn route-trip-locate-btn" id="routeTripLocateBtn" title="내 위치" aria-label="내 위치">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"></circle><path d="M12 2.5v4.5M12 17v4.5M2.5 12h4.5M17 12h4.5"></path></svg>
       </button>
@@ -13439,7 +13572,7 @@
        scripts had as parser-blocking tags (browsers fetch deferred scripts last). -->
   <script defer fetchpriority="high" src="ads.js?v=5"></script>
   <script defer fetchpriority="high" src="gps-network.js?v=3"></script>
-  <script defer fetchpriority="high" src="vehicle-positions.js?v=37"></script>
+  <script defer fetchpriority="high" src="vehicle-positions.js?v=38"></script>
   <script>
     window.__initShuttleApp = function() {
       try { if (window.__sgTelemetry) window.__sgTelemetry.mark('boot_ready_ms'); } catch (e) {}
@@ -13490,7 +13623,8 @@
       var routeSteps = { step: '', collapsed: false, listScroll: 0, departureOpen: false, stopsOpen: false, fitTimer: 0, liveSheet: null };
       // Step 2's route page: view '' (the trip), 'line' (every stop of the route) or 'stop' (one of them on its own).
       // stop: the stop shown; sheet, scroll: what the trip and the line leave to come back to; drawn: what the map shows.
-      var routeLine = { view: '', stop: -1, leg: -1, timesOpen: false, earlierOpen: false, busesOpen: false, trip: null, line: null, html: '', drawn: null, bus: null, busKeys: [] };
+      // modal: the route whose page is open in the sheet over step 1's list (openRouteLineSheet), which has no map.
+      var routeLine = { view: '', modal: null, stop: -1, leg: -1, timesOpen: false, earlierOpen: false, trip: null, line: null, html: '', drawn: null, bus: null, look: '', minutes: 0 };
       var resultsPlaceholder = document.getElementById('resultsPlaceholder');
       var resultsList = document.getElementById('resultsList');
       var panelTitle = document.getElementById('panelTitle');
@@ -15011,6 +15145,26 @@
 
         // Live positions the server asked this page to fetch (device_poll in watch/batch answers).
         var polls = {};
+        function askPosition(offer, once) {
+          return runCall({ customer: offer.customer, kind: 'position' }, { method: 'RouteCarLocation', args: { route: offer.route } })
+            .then(function(result) {
+              result = result || {};
+              var body = {
+                session: state.session, target_id: String(offer.target_id), customer: offer.customer, ok: !!result.ok,
+                body: result.body, body_gz: result.body_gz, bytes: Number(result.bytes || 0),
+                network: result.network || state.network || 'cell'
+              };
+              if (once()) body.once = true;
+              return post('/api/vehicle-positions/device-result', body);
+            });
+        }
+        // A single look at a route's buses (a card of the list): resolves to true once the answer is on the server.
+        // Should the map have begun to follow the route meanwhile, the route stays this phone's.
+        function lookRoute(offer) {
+          if (!offer || !offer.target_id || !enabled() || !state.session || polls[String(offer.target_id)]) return Promise.resolve(false);
+          return askPosition(offer, function() { return !polls[String(offer.target_id)]; })
+            .then(function(r) { return !!(r && r.ok && r.data && r.data.accepted); }, function() { return false; });
+        }
         function pollRoute(offer, onAnswer) {
           if (!offer || !offer.target_id || !enabled() || !state.session) return;
           var key = String(offer.target_id);
@@ -15024,24 +15178,16 @@
           function tick() {
             entry.timer = 0;
             if (!visible() || !state.session || Date.now() > entry.until) { delete polls[key]; return; }
-            runCall({ customer: offer.customer, kind: 'position' }, { method: 'RouteCarLocation', args: { route: offer.route } })
-              .then(function(result) {
-                result = result || {};
-                return post('/api/vehicle-positions/device-result', {
-                  session: state.session, target_id: key, customer: offer.customer, ok: !!result.ok,
-                  body: result.body, body_gz: result.body_gz, bytes: Number(result.bytes || 0),
-                  network: result.network || state.network || 'cell'
-                });
-              }).then(function(r) {
-                if (r && r.ok && r.data && r.data.stop) { delete polls[key]; return; }
-                if (r && r.ok && r.data && r.data.accepted) {
-                  entry.until = Math.max(entry.until, Date.now() + interval * 4);
-                  if (typeof entry.onAnswer === 'function') entry.onAnswer();
-                }
-                entry.timer = window.setTimeout(tick, interval);
-              }).catch(function() {
-                entry.timer = window.setTimeout(tick, interval);
-              });
+            askPosition(offer, function() { return false; }).then(function(r) {
+              if (r && r.ok && r.data && r.data.stop) { delete polls[key]; return; }
+              if (r && r.ok && r.data && r.data.accepted) {
+                entry.until = Math.max(entry.until, Date.now() + interval * 4);
+                if (typeof entry.onAnswer === 'function') entry.onAnswer();
+              }
+              entry.timer = window.setTimeout(tick, interval);
+            }).catch(function() {
+              entry.timer = window.setTimeout(tick, interval);
+            });
           }
           tick();
         }
@@ -15053,6 +15199,7 @@
           ensureSession: function() { return enabled() ? openSessionBriefly() : Promise.resolve(''); },
           runInline: runInline,
           pollRoute: pollRoute,
+          lookRoute: lookRoute,
           isAppPage: isAppPage
         };
       })();
@@ -19870,7 +20017,7 @@
       }
 
       function startSharedRoutePanelAttention() {
-        if (!isMobile() || prefersReducedMotion() || !resultsPanel || !sharedRouteState.active) return;
+        if (!isMobile() || prefersReducedMotion() || !resultsPanel || !sharedRouteState.active || routeSteps.step) return;
         if (sharedRoutePanelAttentionState.played || sharedRoutePanelAttentionState.dismissed) return;
         sharedRoutePanelAttentionState.played = true;
         cancelSharedRoutePanelAttention(false);
@@ -21746,6 +21893,9 @@
           departureTriggerText.setAttribute('data-compact', shortLabel + ' ' + timeStr);
           departureTriggerText.setAttribute('data-short', shortLabel + ' ' + timeStr);
         }
+        // Under the phone's list of routes 평일 is every weekday: a group of them stands alone ("월–목").
+        departureTriggerText.setAttribute('data-steps', (runDayLabel ? shortLabel : fullLabel) + ' ' + timeStr +
+          (isArrivalByRouteTimeBasis(selectedRouteTimeBasis) ? ' 도착' : ' 출발'));
         var kindLabel = selectedRouteKind === 'commute' ? '출근·퇴근' : '파우치·셔틀';
         if (departureRouteKindBadge) {
           departureRouteKindBadge.hidden = selectedRouteKind === 'all';
@@ -21760,7 +21910,8 @@
       function fitDepartureTrigger(maxButtonWidth) {
         if (!departureTriggerText || !departureTrigger) return;
         var currentText = String(departureTriggerText.textContent || '').trim();
-        var fullText = departureTriggerText.getAttribute('data-full') || currentText;
+        var fullText = (routeSteps.step === 'list' && departureTriggerText.getAttribute('data-steps')) ||
+          departureTriggerText.getAttribute('data-full') || currentText;
         var midText = departureTriggerText.getAttribute('data-mid') || fullText;
         var compactText = departureTriggerText.getAttribute('data-compact') || midText;
         var shortText = departureTriggerText.getAttribute('data-short') || compactText;
@@ -32771,6 +32922,7 @@
         panel.innerHTML = buildShuttleTransferTimetableHtml(option, getRouteCardUpdatedAt(option));
         bindShuttleTransferTimetableInteractions(liveCard, option);
         if (routeSteps.step === 'map' && liveCard.classList.contains('selected')) mirrorRouteTripLegs(liveCard, option);
+        else if (routeSteps.step === 'list') mirrorRouteStepVehicles(liveCard, option);
         if (liveCard.classList.contains('expanded')) {
           drawShuttleTransferDetailOnMap(
             option,
@@ -36067,6 +36219,7 @@
           currentSortMode,
           currentRouteTimeBasisUsed
         );
+        if (typeof keepRouteStepOrder === 'function') displayed = keepRouteStepOrder(displayed);
         currentRouteOptions = displayed;
         return displayed;
       }
@@ -41774,6 +41927,13 @@
           (kst.getUTCMonth() + 1) + '월 ' + kst.getUTCDate() + '일 ' +
           pad2(kst.getUTCHours()) + ':' + pad2(kst.getUTCMinutes());
       }
+      // The same time as "26.12.01 11:03".
+      function formatSharedStamp(isoText) {
+        var time = new Date(String(isoText || ''));
+        if (!isoText || !isFinite(time.getTime())) return '';
+        var kst = new Date(time.getTime() + 9 * 60 * 60 * 1000);
+        return [kst.getUTCFullYear() % 100, kst.getUTCMonth() + 1, kst.getUTCDate()].map(pad2).join('.') + ' ' + pad2(kst.getUTCHours()) + ':' + pad2(kst.getUTCMinutes());
+      }
       function sharedRouteBannerMessage() {
         var extra = sharedRouteState.extraDeparture;
         if (!extra || !extra.time) {
@@ -41799,7 +41959,8 @@
 
       function renderSharedRouteBanner() {
         removeRouteSnapshotBanner();
-        if (!sharedRouteState.active || !routeOptionsWrap || !routeOptionsWrap.classList.contains('show')) return;
+        // The trip of the phone's step 2 says it in its own first line (syncSharedRouteLine).
+        if (!sharedRouteState.active || routeSteps.step || !routeOptionsWrap || !routeOptionsWrap.classList.contains('show')) return;
         var banner = document.createElement('div');
         banner.className = 'route-shared-banner';
         banner.innerHTML =
@@ -42074,6 +42235,7 @@
         forceRouteViewportFitOnNextRender = true;
         renderRouteOptions(options, placeName, isDepart, '', true, '', selectedRouteTimeBasis);
         renderSharedRouteBanner();
+        openSharedRouteTrip();
         startSharedRoutePanelAttention();
         if (sharedExtraToSelect) {
           // The shared departure is the selected one whenever the card's timetable is open.
@@ -42137,6 +42299,7 @@
       function runLatestSearchFromSharedRoute() {
         var snapshot = sharedRouteState.snapshot;
         if (!snapshot || typeof snapshot !== 'object') return;
+        if (routeSteps.step === 'map') showRouteStepsList();   // what is found comes there
         if (snapshot.subject && snapshot.subject.kind === 'shuttle_transfer') {
           selectedShuttleTransferSearch = true;
           pendingShuttleTransferSearch = true;
@@ -44049,6 +44212,40 @@
         vehicleMapClickIgnoreTimer = setTimeout(function() { mapClickIgnore = false; }, 350);
       }
 
+      // What the positions of a card's shuttles are asked with: one target a shuttle.
+      function liveVehicleTargets(option, card, isDepart) {
+        var legs = isShuttleTransferOption(option)
+          ? getShuttleTransferTransitEntries(option).map(function(entry) { return entry.leg; }) : [option];
+        return legs.map(function(leg) {
+          var transfer = isShuttleTransferOption(option);
+          var stops = transfer ? getShuttleTransferLegStops(leg) : getActiveRouteDetailStops(leg);
+          var targetUuid = String(transfer ? (leg.to && leg.to.stop_uuid || leg.to_stop_uuid || '')
+            : (isDepart ? leg.terminus_stop_uuid : leg.getoff_stop_uuid) || '');
+          var targetName = transfer ? String(leg.to_name || leg.to && leg.to.name || '') : (isDepart ? leg.terminus_name : leg.getoff_stop_name);
+          var targetSeq = transfer ? leg.alight_sequence : (isDepart ? leg.terminus_sequence : leg.getoff_stop_sequence);
+          var matches = stops.filter(function(stop) {
+            return targetUuid ? stop.stop_uuid === targetUuid
+              : (targetSeq != null ? Number(stop.sequence) === Number(targetSeq) : stop.stop_name === targetName);
+          });
+          if (!targetUuid && matches.length === 1) targetUuid = String(matches[0].stop_uuid || '');
+          if (!targetUuid) return null;
+          var detail = transfer ? getShuttleTransferLegDetail(leg) : null;
+          var serviceDeparture = transfer
+            ? String(leg.__activeServiceDepartureTime || leg.service_departure_time || detail && detail.selected_departure_time || '')
+            : String(leg.__activeDetailTime || leg.__originBoardTime || getOptionDisplayDepartureTime(leg) || '');
+          if (!serviceDeparture) return null;
+          return { card: card, option: option, departureSelectable: !transfer && !option.__favoriteSnapshotOnly,
+            label: String(targetName || leg.to_stop_name || '하차 정류장'), context: {
+            route_id: Number(leg.route_id || 0), route_uuid: String(leg.route_uuid || ''), site_id: String(leg.site_id || selectedSiteId),
+            day_type: String(leg.day_type || selectedDayType),
+            departure_time: serviceDeparture,
+            target_stop_uuid: targetUuid, service_date: String(leg.eta_reference_date || option.eta_reference_date || ''),
+            historical_snapshot: !!sharedRouteState.active,
+            shared_route_token: sharedRouteState.active ? String(sharedRouteState.token || '') : ''
+          } };
+        }).filter(function(target) { return target && target.context.route_id > 0; });
+      }
+
       function scheduleLiveVehiclePositions(option, card, isDepart, selectionOptions) {
         clearTimeout(liveVehicleTimer);
         if (mapStops.active) return;
@@ -44059,36 +44256,7 @@
             liveVehicleController.stop();
             return;
           }
-          var legs = isShuttleTransferOption(option)
-            ? getShuttleTransferTransitEntries(option).map(function(entry) { return entry.leg; }) : [option];
-          var targets = legs.map(function(leg) {
-            var transfer = isShuttleTransferOption(option);
-            var stops = transfer ? getShuttleTransferLegStops(leg) : getActiveRouteDetailStops(leg);
-            var targetUuid = String(transfer ? (leg.to && leg.to.stop_uuid || leg.to_stop_uuid || '')
-              : (isDepart ? leg.terminus_stop_uuid : leg.getoff_stop_uuid) || '');
-            var targetName = transfer ? String(leg.to_name || leg.to && leg.to.name || '') : (isDepart ? leg.terminus_name : leg.getoff_stop_name);
-            var targetSeq = transfer ? leg.alight_sequence : (isDepart ? leg.terminus_sequence : leg.getoff_stop_sequence);
-            var matches = stops.filter(function(stop) {
-              return targetUuid ? stop.stop_uuid === targetUuid
-                : (targetSeq != null ? Number(stop.sequence) === Number(targetSeq) : stop.stop_name === targetName);
-            });
-            if (!targetUuid && matches.length === 1) targetUuid = String(matches[0].stop_uuid || '');
-            if (!targetUuid) return null;
-            var detail = transfer ? getShuttleTransferLegDetail(leg) : null;
-            var serviceDeparture = transfer
-              ? String(leg.__activeServiceDepartureTime || leg.service_departure_time || detail && detail.selected_departure_time || '')
-              : String(leg.__activeDetailTime || leg.__originBoardTime || getOptionDisplayDepartureTime(leg) || '');
-            if (!serviceDeparture) return null;
-            return { card: card, option: option, departureSelectable: !transfer && !option.__favoriteSnapshotOnly,
-              label: String(targetName || leg.to_stop_name || '하차 정류장'), context: {
-              route_id: Number(leg.route_id || 0), route_uuid: String(leg.route_uuid || ''), site_id: String(leg.site_id || selectedSiteId),
-              day_type: String(leg.day_type || selectedDayType),
-              departure_time: serviceDeparture,
-              target_stop_uuid: targetUuid, service_date: String(leg.eta_reference_date || option.eta_reference_date || ''),
-              historical_snapshot: !!sharedRouteState.active,
-              shared_route_token: sharedRouteState.active ? String(sharedRouteState.token || '') : ''
-            } };
-          }).filter(function(target) { return target && target.context.route_id > 0; });
+          var targets = liveVehicleTargets(option, card, isDepart);
           liveVehicleController.select(targets, false, selectionOptions);
         }, routeSteps.step === 'map' ? 0 : 80);
       }
@@ -44189,6 +44357,7 @@
       function applyVehicleAssignmentToOption(option, requestKey, info) {
         if (!option || String(option.__vehicleAssignmentRequestKey || '') !== String(requestKey || '')) return;
         option.__vehicleAssignment = info;
+        if (routeSteps.step) drawRouteStepRuns(option);
         // While an extra departure of today's dispatch is selected the box shows that one's vehicles.
         if (option.__dispatchExtra) return;
         var card = getLiveRouteCardForOption(option);
@@ -44223,7 +44392,8 @@
           var key = vehicleAssignmentRequestKey(routeId, dayType, departureTime);
           if (!key) return;
           option.__vehicleAssignmentRequestKey = key;
-          targets.push({ route_id: routeId, day_type: dayType, departure_time: departureTime, key: key, target: option, parent: option });
+          targets.push({ route_id: routeId, day_type: dayType, departure_time: departureTime, key: key, target: option, parent: option,
+            service_date: routeSteps.step ? routeStepServiceDate(option, departureTime) : '' });
         });
         return targets;
       }
@@ -44415,11 +44585,13 @@
         var crowdSession = crowdAgent.session();
         var requestBody = {
           items: activeTargets.map(function(target) {
-            return {
+            var item = {
               route_id: target.route_id,
               day_type: target.day_type,
               departure_time: target.departure_time
             };
+            if (target.service_date) item.service_date = target.service_date;
+            return item;
           })
         };
         if (crowdSession) requestBody.crowd_session = crowdSession;
@@ -44941,6 +45113,8 @@
             if (e.target.closest('.btn-route-detail') || e.target.closest('.btn-route-favorite') || e.target.closest('.btn-route-share')) return;
             if (e.target.closest('.route-mode-btn')) return;
             if (e.target.closest('.route-detail-panel')) return;
+            // What a bus class says of itself is not a tap on the card.
+            if (routeSteps.step && e.target.closest('.route-vehicle-class')) return;
             // The phone's route results in two steps: a card in the list opens its route on the map.
             if (routeSteps.step === 'list') { openRouteStepMap(card, opt, placeName, isDepart); return; }
             if (routeSteps.step === 'map') return;
@@ -46761,6 +46935,10 @@
       var routeLineEl = document.getElementById('routeLine');
       var routeLineBar = document.getElementById('routeLineBar');
       var routeLineCloseBtn = document.getElementById('routeLineCloseBtn');
+      var routeLineSheet = document.getElementById('routeLineSheet');
+      var routeLineSheetDim = document.getElementById('routeLineSheetDim');
+      var routeLineSheetHead = document.getElementById('routeLineSheetHead');
+      var routeLineSheetBody = document.getElementById('routeLineSheetBody');
       var ROUTE_LINE_BAR = 52;              // the bar on top at the route page's full height (.route-line-bar)
       var ROUTE_LINE_LEVEL = 4;             // the map's zoom around the boarding stop, and around a stop on its own
       var ROUTE_LINE_STOP_LEVEL = 3;
@@ -46773,17 +46951,19 @@
       function mobileRouteStepsOn() {
         return !!(window.__SG_FLAGS && window.__SG_FLAGS.mobile_route_steps) && isMobile();
       }
-      // Shared and saved routes open on a single route with its map: they keep the old screen.
+      // A saved route opens on a single route with its map: it keeps the old screen. A shared one opens on its trip
+      // (openSharedRouteTrip).
       function routeStepsWanted() {
         return mobileRouteStepsOn() && !!resultsPanel && !!headerEl && headerEl.classList.contains('route-mode') &&
           !!(routeOptionsWrap && routeOptionsWrap.classList.contains('show')) &&
-          !sharedRouteState.active && !favoriteRouteState.active && !mapStopSheet.open;
+          !favoriteRouteState.active && !mapStopSheet.open;
       }
       function routeStepsListWrap() {
         return resultsPanel ? resultsPanel.querySelector('.results-list-wrap') : null;
       }
       function applyRouteStepsClasses() {
-        var step = routeSteps.step;
+        var step = routeSteps.step, listNow = document.body.classList.contains('route-steps-list') !== (step === 'list');
+        if (step !== 'list') finishRouteLineSheet();
         document.body.classList.toggle('route-steps', !!step);
         document.body.classList.toggle('route-steps-list', step === 'list');
         document.body.classList.toggle('route-steps-map', step === 'map');
@@ -46792,21 +46972,22 @@
         if (routeStepsCloseBtn) routeStepsCloseBtn.hidden = step !== 'list';
         if (routeStepsOneLine) routeStepsOneLine.hidden = !collapsed;
         if (routeStepsOneLineText) routeStepsOneLineText.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-        if (step !== 'map') resetRouteLine();
-        document.body.classList.toggle('route-line-view', !!routeLine.view);
+        if (step !== 'map' && !routeLine.modal) resetRouteLine();
+        document.body.classList.toggle('route-line-view', !!routeLine.view && !routeLine.modal);
         document.body.classList.toggle('route-line-stop-view', routeLine.view === 'stop');
         if (routeLineEl) routeLineEl.hidden = !routeLine.view;
-        if (routeLineBar) routeLineBar.hidden = !routeLine.view;
-        if (routeLineCloseBtn) routeLineCloseBtn.hidden = !routeLine.view;
+        if (routeLineBar) routeLineBar.hidden = !routeLine.view || !!routeLine.modal;
+        if (routeLineCloseBtn) routeLineCloseBtn.hidden = !routeLine.view || !!routeLine.modal;
         if (routeTripBackBtn) {
           routeTripBackBtn.hidden = step !== 'map';
-          routeTripBackBtn.title = routeLine.view ? '뒤로' : '노선 목록';
-          routeTripBackBtn.setAttribute('aria-label', routeLine.view ? '뒤로 가기' : '노선 목록으로');
+          routeTripBackBtn.title = routeLine.view ? '뒤로' : (sharedRouteState.active ? '처음 화면' : '노선 목록');
+          routeTripBackBtn.setAttribute('aria-label', routeLine.view ? '뒤로 가기' : (sharedRouteState.active ? '처음 화면으로' : '노선 목록으로'));
           if (!routeLine.view) routeTripBackBtn.style.opacity = '';
         }
         if (routeTripFooter) routeTripFooter.hidden = step !== 'map' || !!routeLine.view;
         if (routeTripMapBtns) routeTripMapBtns.hidden = step !== 'map';
         if (step === 'map' && resultsPanel) syncRouteTripMapButtons(resultsPanel.getBoundingClientRect().height, routeTripHeights());
+        document.body.classList.toggle('route-steps-shared', step === 'map' && sharedRouteState.active);
         if (step !== 'map') {
           routeTripHold = null;
           setRouteTripRoom(0);
@@ -46815,6 +46996,8 @@
           if (routeTripDim) { routeTripDim.hidden = true; routeTripDim.style.opacity = '0'; }
         }
         if (collapsed) syncRouteStepsOneLine();
+        // The day and time are said shorter over the list (data-steps).
+        if (listNow) syncHeaderTabWidth();
       }
       // The list starts right under the header, whatever its height (two rows, one line, the wrapped site row).
       function syncRouteStepsTop() {
@@ -47009,28 +47192,12 @@
         var value = String(time || '').trim();
         return /^\d{1,2}:\d{2}$/.test(value) ? value : '';
       }
-      function routeStepPointLabel(point, index, count) {
-        var role = String(point && point.role || '').trim();
-        if (role === '탑승') return { text: '셔틀', kind: 'shuttle' };
-        if (role === '하차') return { text: index === count - 1 ? '도착' : '하차', kind: index === count - 1 ? 'arrive' : 'alight' };
-        if (role === '환승') return { text: '환승', kind: 'shuttle' };
-        var icon = String(point && point.icon || '').trim();
-        if (icon === 'start' || index === 0) return { text: '출발', kind: 'start' };
-        if (icon === 'arrive' || index === count - 1) return { text: '도착', kind: 'arrive' };
-        return { text: role || '', kind: 'stop' };
-      }
-      function routeStepConnectorKind(connector) {
+      // How a connector of the bar's trip goes: 'bus' the shuttle, 'transit-bus', 'subway' or 'walk'.
+      function routeStepLegKind(connector) {
         var kind = String(connector && connector.kind || '').trim().toLowerCase();
-        if (kind === 'bus' || kind === 'shuttle') return 'bus';
-        if (kind === 'walk') return 'walk';
-        return 'transit';
-      }
-      // The next departure after the one shown: "다음 차".
-      function routeStepNextDeparture(option) {
-        var times = Array.isArray(option && option.all_departure_times) ? option.all_departure_times : [];
-        var current = getOptionDisplayDepartureTime(option);
-        var index = times.indexOf(current);
-        return index >= 0 && index + 1 < times.length ? String(times[index + 1] || '').trim() : '';
+        if (kind === 'shuttle') return 'bus';
+        if (kind === 'transit') return 'transit-bus';
+        return kind === 'bus' || kind === 'subway' || kind === 'transit-bus' ? kind : (connector ? 'walk' : '');
       }
       function routeStepShuttleStops(option, isDepart) {
         var detail = getActiveRouteVariantDetail(option);
@@ -47048,15 +47215,6 @@
         var minutes = getForwardClockDiffMinutes(start, end);
         return minutes != null && minutes > 0 ? minutes : null;
       }
-      function routeStepBusInfoText(option, isDepart, boardAt, alightAt) {
-        var parts = [];
-        var stops = routeStepShuttleStops(option, isDepart).count;
-        if (stops > 0) parts.push(stops + '개 정류장');
-        var minutes = routeStepMinutesBetween(boardAt, alightAt);
-        if (minutes) parts.push(formatRouteSegmentDuration(minutes));
-        return parts.join(' · ');
-      }
-
       // The walk after (or before) the bus: 도보 or 대중교통, and the transit choices under it.
       function routeStepTransitState(option) {
         return option && option.__stepTransit && option.__stepTransit.time === routeStepTransitTime(option)
@@ -47101,14 +47259,6 @@
             '대중교통' + (mode.loading ? '<span class="route-step-spinner" aria-hidden="true"></span>' : '') + '</button>' +
         '</div>';
       }
-      function buildRouteStepModeHtml(option, connector, isDepart) {
-        var mode = routeStepModeState(option, connector);
-        var walkMinutes = (mode.walkText.match(/(\d+)\s*분/) || [])[1];
-        var html = buildRouteStepModeButtonsHtml(mode, isDepart, '도보' + (walkMinutes ? ' ' + walkMinutes + '분' : ''));
-        if (!mode.open) return html + (mode.walkText ? '<div class="route-step-walk-text">' + escapeHtml(mode.walkText) + '</div>' : '');
-        return html + '<div class="route-step-transit">' + buildRouteStepPolicyHtml(option, mode.state, '지하철만') +
-          buildRouteStepTransitHtml(option, isDepart, mode.state) + '</div>';
-      }
       function buildRouteStepPolicyHtml(option, state, subwayLabel, extraClass) {
         var policy = state ? state.policy : getRouteActiveTransitModePolicy(option);
         return '<div class="route-step-policy' + (extraClass || '') + '" role="radiogroup" aria-label="대중교통 경로 방식">' +
@@ -47119,17 +47269,30 @@
           }).join('') +
         '</div>';
       }
+      // When the first bus or train of a way is boarded, as the card's own row under the list has it.
+      function routeStepTransitBoardAt(timeline, isDepart) {
+        var kinds = (timeline && timeline.detail_connectors || []).map(routeStepLegKind), points = timeline && timeline.detail_points || [];
+        for (var i = isDepart ? 0 : kinds.lastIndexOf('bus') + 1; i < kinds.length && kinds[i] !== 'bus'; i++) {
+          if (kinds[i] !== 'walk') return routeStepTimeText(points[i] && points[i].time);
+        }
+        return '';
+      }
+      // Under a way: how long it takes from the shuttle's stop to the place (or there from it), with the waits at its
+      // changes but not the one before its first ride, how much of it is on foot, and the changes.
       function routeStepTransitRowSub(transitOption) {
         var legs = Array.isArray(transitOption && transitOption.access_legs) ? transitOption.access_legs : [];
-        var walkSec = 0, rides = 0;
-        legs.forEach(function(leg) {
+        var walkSec = 0, allSec = 0, rides = 0;
+        legs.forEach(function(leg, index) {
+          var seconds = Math.max(0, Number(leg && leg.duration_sec) || 0), next = legs[index + 1];
           if (getTransitTimelineConnectorKind(leg && leg.kind) === 'transit') rides += 1;
-          else walkSec += Math.max(0, Number(leg && leg.duration_sec) || 0);
+          else walkSec += seconds;
+          var wait = !next || !rides ? 0 : next.start_min != null && leg.end_min != null ? next.start_min - leg.end_min : getForwardClockDiffMinutes(leg.end_time, next.start_time);
+          allSec += seconds + (wait > 0 && wait < 720 ? wait * 60 : 0);
         });
         var parts = [];
+        if (allSec >= 30) parts.push('총 ' + formatRouteSegmentDuration(Math.max(1, Math.round(allSec / 60))));
         if (walkSec >= 30) parts.push('도보 ' + Math.max(1, Math.round(walkSec / 60)) + '분');
-        if (rides > 1) parts.push('환승 ' + (rides - 1) + '회');
-        return parts.join(' · ');
+        return [parts, rides > 1 ? ['환승 ' + (rides - 1) + '회'] : []];
       }
       function buildRouteStepTransitHtml(option, isDepart, state) {
         var time = routeStepTransitTime(option);
@@ -47156,67 +47319,420 @@
           if (!more && index >= ROUTE_STEP_TRANSIT_FIRST && !on) return '';
           var timeline = transfer ? buildShuttleTransferTimelineData(item, currentPlaceName || '', isDepart)
             : buildTransitTimelineData(option, currentPlaceName || '', isDepart, item);
-          var end = timeline && timeline.has_eta ? routeStepTimeText(isDepart ? timeline.start_at : timeline.end_at) : '';
+          var board = timeline && timeline.has_eta ? routeStepTransitBoardAt(timeline, isDepart) : '';
           var ways = transfer ? routeTripTransferWays(item, isDepart) : item && item.access_legs;
           var title = buildTransitAccessRouteTitleHtml(ways) ||
             '<span class="route-transit-option-title-segment fallback">대중교통</span>';
           var sub = routeStepTransitRowSub({ access_legs: ways });
-          return '<button type="button" class="route-step-transit-opt' + (on ? ' active' : '') + '" data-step-transit="' + escapeHtml(id) +
+          // A line as the shuttle's departures have it: when it is boarded, what is ridden, and at the end how long it takes.
+          return '<button type="button" class="step-run route-step-transit-opt' + (on ? ' active' : '') + '" data-step-transit="' + escapeHtml(id) +
             '" role="radio" aria-checked="' + on + '">' +
-            '<span class="route-step-radio" aria-hidden="true"></span>' +
-            '<span class="route-step-transit-title">' + title + '</span>' +
-            (sub ? '<span class="route-step-transit-sub">' + escapeHtml(sub) + '</span>' : '') +
-            (end ? '<span class="route-step-transit-end">' + escapeHtml(end) + (isDepart ? ' 출발' : ' 도착') + '</span>' : '') +
+            '<span class="step-run-time">' + escapeHtml(board) + '</span>' +
+            '<span class="step-run-bus">' + title + '</span>' +
+            '<span class="step-run-state">' + sub.map(function(line) {
+              return line.length ? '<span class="route-step-transit-line">' + line.map(function(part) { return '<span>' + escapeHtml(part) + '</span>'; }).join('') + '</span>' : '';
+            }).join('') + '</span>' +
           '</button>';
         }).join('');
         var hidden = options.length - ROUTE_STEP_TRANSIT_FIRST;
-        return '<div class="route-step-transit-list" role="radiogroup" aria-label="대중교통 경로">' + rowsHtml + '</div>' +
+        return '<div class="step-run-list"><div role="radiogroup" aria-label="대중교통 경로">' + rowsHtml + '</div>' +
           (hidden > 0 ? '<button type="button" class="route-step-transit-more" data-step-more="1" aria-expanded="' + more + '">' +
-            (more ? '접기' : '다른 경로 ' + hidden + '개 더 보기') + '</button>' : '') +
+            (more ? '접기' : '다른 경로 ' + hidden + '개 더 보기') + '</button>' : '') + '</div>' +
           '<div class="route-step-transit-note">버스·지하철 시각은 예상이라 실제와 다를 수 있어요.</div>';
       }
-      function buildRouteStepBodyHtml(option, timeline, isDepart) {
-        var points = Array.isArray(timeline && timeline.points) ? timeline.points : [];
-        var connectors = Array.isArray(timeline && timeline.connectors) ? timeline.connectors : [];
-        if (!points.length) return '';
+      // The rows of a card in the list, its trip in short: where each shuttle, bus and train is boarded, and 하차 where
+      // the last of them is left. 도보 or 대중교통 is chosen where the trip has it (buildRouteTripRailHtml): under 하차 on
+      // the way home, under 출발, the place itself, on the way to work. The other ends of the walks are left out; the
+      // start and the destination are in the header and the times over the bar.
+      function routeStepRows(option, timeline, isDepart) {
+        var useDetail = Array.isArray(timeline && timeline.detail_points) && timeline.detail_points.length > 0;
+        var points = useDetail ? timeline.detail_points : (Array.isArray(timeline && timeline.points) ? timeline.points : []);
+        var connectors = useDetail ? (timeline.detail_connectors || []) : (Array.isArray(timeline && timeline.connectors) ? timeline.connectors : []);
         var transfer = isShuttleTransferOption(option);
-        var html = '';
+        var ways = transfer || !useDetail ? null : getActiveRouteTransitOption(option);
+        var rides = ways && Array.isArray(ways.access_legs) ? ways.access_legs : [];
+        if (rides.length !== connectors.length - 1) rides = [];
+        var between = transfer ? (option.transfer_legs || []).filter(isShuttleTransferPublicTransitLeg) : [], betweenAt = 0;
+        var shuttles = transfer ? getShuttleTransferTransitEntries(option).length : 0, shuttleAt = 0;
+        var kinds = connectors.map(routeStepLegKind), choiceAt = -1, rows = [];
+        for (var i = 0, seen = 0; i < kinds.length && choiceAt < 0; i++) {
+          if (kinds[i] === 'bus') seen += 1;
+          else if (!transfer || seen === (isDepart ? 0 : shuttles)) choiceAt = i;
+        }
         points.forEach(function(point, index) {
-          var label = routeStepPointLabel(point, index, points.length);
-          var time = timeline.has_eta || timeline.show_times ? routeStepTimeText(point.time) : '';
-          var next = connectors[index] || null;
-          var nextKind = next ? routeStepConnectorKind(next) : '';
-          var extra = '';
-          if (nextKind === 'bus') {
-            var alight = points[index + 1] || null;
-            var info = transfer ? String(next.text || '') : routeStepBusInfoText(option, isDepart, point.time, alight && alight.time);
-            var nextDeparture = transfer ? '' : routeStepNextDeparture(option);
-            extra = (transfer ? '' : '<div class="route-step-route-slot"></div>') +
-              (info ? '<div class="route-step-bus-info">' + escapeHtml(info) + '</div>' : '') +
-              (nextDeparture ? '<div class="route-step-bus-next"><span class="route-step-bus-next-time">' + escapeHtml(nextDeparture) + '</span> 다음 차</div>' : '');
-          }
-          html += '<div class="route-step-row is-' + label.kind + (index < points.length - 1 ? ' has-next is-next-' + (nextKind || 'none') : '') + '">' +
-            '<span class="route-step-label">' + escapeHtml(label.text) + '</span>' +
-            '<div class="route-step-main">' +
-              '<div class="route-step-title"><span class="route-step-name">' + escapeHtml(String(point.name || '')) + '</span>' +
-                (time ? '<span class="route-step-time">' + escapeHtml(time) + '</span>' : '') + '</div>' +
-              extra +
-            '</div>' +
-          '</div>';
-          if (next && nextKind !== 'bus') {
-            html += '<div class="route-step-row is-way has-next">' +
-              '<span class="route-step-label" aria-hidden="true"></span>' +
-              '<div class="route-step-main">' +
-                (transfer
-                  ? '<div class="route-step-walk-text">' + escapeHtml(String(next.text || '')) + '</div>'
-                  : buildRouteStepModeHtml(option, next, isDepart)) +
-              '</div>' +
-            '</div>';
-          }
+          var kind = kinds[index] || '', left = kinds[index - 1] || '', next = connectors[index] || null;
+          var onRide = kind && kind !== 'walk', offRide = left && left !== 'walk';
+          var more = kinds.slice(index).some(function(one) { return one !== 'walk'; });
+          if (index === choiceAt) rows.push({ kind: offRide ? 'stop' : 'start', left: left, point: point, connector: next, choice: true });
+          // From one shuttle to the next: where it is left, how far it is and how long the wait.
+          else if (offRide && (!more || (left === 'bus' && !onRide))) rows.push({ kind: 'stop', left: left, point: point, connector: more ? next : null });
+          if (!onRide) return;
+          var leg = kind === 'bus' ? null : (transfer ? between[betweenAt++] : rides[isDepart ? index : index - 1]) || null;
+          if (kind === 'bus') rows.push({ kind: kind, point: point, connector: next, shuttle: transfer ? shuttleAt++ : -1 });
+          else if (leg) rows.push({ kind: kind, point: point, connector: next, leg: leg });
         });
-        return '<div class="route-step-body">' + html + '</div>';
+        return rows;
       }
-
+      // ── The shuttle's departures on a card and in the trip (switch mobile_step_departures) ──
+      // Up to three, a line each: the one the card is about, the one before it and the one after. One that has already
+      // gone from the stop is left out and a later one takes its place; at the end of the day an earlier one does. A
+      // search by arrival time leaves out those that would be late. A line says when it is boarded, the kinds of its buses,
+      // how many when there are more, and once on the road the seats left; the rest is on the route's page (노선정보). A tap on
+      // another makes it the card's, the lines staying where they are. Of a trip with a change each shuttle has one line:
+      // the search chose them to meet.
+      var ROUTE_STEP_SEATS_MS = 180000;     // seats seen once are shown as long as the map shows a bus last seen
+      var ROUTE_STEP_LOOK_MS = 900;         // a card scrolled past asks nothing about its other departures
+      var routeStepRuns = new Map(), routeStepRunsInView = new Set(), routeStepRunObserver = null;
+      function routeStepRunState(option) {
+        var key = String(option.route_id || ''), state = routeStepRuns.get(key);
+        if (state && state.serial === routeRequestSerial) return state;
+        if (routeStepRuns.size > 100) routeStepRuns.clear();
+        // departure, board, end: the one last drawn, when it is boarded and when its trip ends. boards: when the others are.
+        // todays: the ones chosen as today's on the route's page, though they left long ago.
+        state = { serial: routeRequestSerial, times: [], departure: '', board: '', end: '', boards: {}, todays: {}, waiting: '', seats: null, lookedAt: 0, drawing: 0 };
+        routeStepRuns.set(key, state);
+        return state;
+      }
+      // The card is drawn: when its departure is boarded and when its trip ends.
+      function noteRouteStepRun(option, timeline, time) {
+        var runs = routeStepRunState(option);
+        runs.departure = getOptionDisplayDepartureTime(option);
+        runs.board = time;
+        if (time) runs.boards[runs.departure] = time;
+        runs.end = timeline.has_eta ? routeStepTimeText(timeline.end_at) : '';
+      }
+      function routeStepRunLimit() {
+        var value = Number((window.__SG_FLAGS || {}).mobile_step_departures);
+        return isFinite(value) ? Math.max(1, Math.min(3, Math.floor(value))) : 3;
+      }
+      // How long ago a time of today was, in minutes (routeDispatchAxisMinutes; below 0: still to come).
+      function routeStepMinutesSince(minutes) {
+        var now = Math.floor(Date.now() / 60000 + 9 * 60) % 1440;
+        return now - (minutes >= 1440 && now < 240 ? minutes - 1440 : minutes);
+      }
+      function routeStepBoardStop(option) {
+        return resolveRouteSummaryStops(option.route_stops || [], option, !!currentIsDepart).boardStop;
+      }
+      // Minutes from the departure to the boarding stop; 0 where the shuttle starts, null when not known.
+      function routeStepRunOffset(option) {
+        var state = routeStepRunState(option), shown = getOptionDisplayDepartureTime(option);
+        if (state.board && state.departure === shown) return getForwardClockDiffMinutes(shown, state.board);
+        var stop = routeStepBoardStop(option), elapsed = stop && stop.estimated_elapsed_min != null ? Number(stop.estimated_elapsed_min) : NaN;
+        if (isFinite(elapsed)) return Math.round(elapsed);
+        return Number(stop ? stop.sequence : (currentIsDepart ? option.nearest_stop_sequence : option.start_stop_sequence)) === 1 ? 0 : null;
+      }
+      // The days of the week (Monday 1 … Friday 16) a departure runs on; 0: not limited to some.
+      function routeStepRunDays(option, time) {
+        var days = Number(option.departure_run_days && option.departure_run_days[time]) & 31;
+        return days === 31 ? 0 : days;
+      }
+      // Today's date when the card's departure is today's, else ''. One that left over half an hour ago is not: the server
+      // looks up the bus of the next day it runs (resolve_service_date).
+      function routeStepRunToday(option, time) {
+        time = time || getOptionDisplayDepartureTime(option);
+        var minutes = routeDispatchAxisMinutes(time);
+        if (!routeStepRunsToday(option, time)) return '';
+        return !routeStepRunState(option).todays[time] && minutes != null && routeStepMinutesSince(minutes + (routeStepRunOffset(option) || 0)) > 30 ? '' : getTodayKstDateText();
+      }
+      // The departure is in today's timetable, and the search was not for another day of the week.
+      function routeStepRunsToday(option, time) {
+        var chosen = currentRunDay();
+        var type = String(option.day_type || selectedDayType || ''), today = detectDayType(), weekday = new Date(Date.now() + 9 * 60 * 60 * 1000).getUTCDay();
+        var runs = type === 'monday' ? weekday === 1 : (type === 'saturday' ? weekday === 6 : type === today || (type === 'weekday' && today === 'monday'));
+        var days = routeStepRunDays(option, time);
+        return runs && !(days && !(days & (1 << (weekday - 1)))) && !(chosen && chosen !== 'all' && chosen !== todayRunDayKey());
+      }
+      // The server would take a departure that left over half an hour ago for the next day's; here it may be still on its
+      // way to the stop.
+      function routeStepServiceDate(option, time) {
+        var minutes = routeDispatchAxisMinutes(time);
+        return minutes != null && routeStepMinutesSince(minutes) > 30 ? routeStepRunToday(option) : '';
+      }
+      function routeStepRunTimes(option) {
+        var state = routeStepRunState(option), limit = routeStepRunLimit(), shown = getOptionDisplayDepartureTime(option);
+        var at = routeDispatchAxisMinutes(shown), all = Array.isArray(option.all_departure_times) ? option.all_departure_times : [];
+        if (limit < 2 || at == null || all.indexOf(shown) < 0) return [shown];
+        var today = routeStepRunToday(option), date = today || String(routeStepRunInfo(option, shown).service_date || ''), offset = routeStepRunOffset(option) || 0;
+        var weekday = date ? new Date(date + 'T00:00:00Z').getUTCDay() : 0, bits = weekday >= 1 && weekday <= 5 ? 1 << (weekday - 1) : routeStepRunDays(option, shown) || 31, latest = Infinity;
+        if (normalizeRouteTimeBasis(currentRouteTimeBasisUsed) === 'arrive_by') {
+          var target = routeDispatchAxisMinutes(option.__arrivalByTargetTime || getDepartureTimeStr()), end = state.departure === shown ? routeDispatchAxisMinutes(state.end) : null;
+          latest = at + (target == null || end == null ? 0 : Math.max(0, target - end));
+        }
+        // After midnight, on one of the night's last: those before midnight were yesterday's.
+        var lastNight = today && at >= 1440 && routeStepMinutesSince(1440) >= 0;
+        var open = all.filter(function(time, index) {
+          var minutes = routeDispatchAxisMinutes(time), days = routeStepRunDays(option, time);
+          if (minutes == null || all.indexOf(time) !== index) return false;
+          // Of a shared route the departures that came with the link: another needs a new search.
+          return time === shown || (minutes <= latest && (!sharedRouteState.active || canSelectRouteDeparture(option, time)) && !(today && routeStepMinutesSince(minutes + offset) > 0) && !(lastNight && minutes < 1440) &&
+            !(days && !(days & bits)));
+        }).sort(function(a, b) { return routeDispatchAxisMinutes(a) - routeDispatchAxisMinutes(b); });
+        var kept = state.times;
+        if (kept.indexOf(shown) >= 0 && kept.length >= Math.min(limit, open.length) && kept.every(function(time) { return open.indexOf(time) >= 0; })) return kept;
+        var from = Math.max(0, Math.min(open.indexOf(shown) - (limit > 2 ? 1 : 0), open.length - limit));
+        return state.times = open.slice(from, from + limit);
+      }
+      // When a departure is boarded: null while it is not known, '' when it will not be (then it is told by its departure).
+      function routeStepRunBoard(option, time) {
+        var state = routeStepRunState(option), shown = getOptionDisplayDepartureTime(option), offset = routeStepRunOffset(option);
+        if (time === shown && state.board && state.departure === shown) return state.board;
+        if (offset === 0) return time;
+        var entry = getRouteTimeSummaryEntry(option, shown);
+        if (entry && entry.status === 'invalid') return '';
+        return state.boards[time] != null ? state.boards[time] : null;
+      }
+      function routeStepRunInfo(option, time) {
+        var entry = vehicleAssignmentCache.get(vehicleAssignmentRequestKey(option.route_id, option.day_type, time));
+        return entry && entry.result || { state: 'loading' };
+      }
+      // What a line says of its buses: each kind there is among them, how many go and how many do not.
+      var ROUTE_STEP_KINDS = ['일반', '우등', '소형'];
+      var ROUTE_STEP_NO_BUS = /^(not_assigned|unavailable|unsupported_date)$/;
+      function routeStepKindHtml(kind) {
+        return '<span class="step-run-class' + (kind === '우등' ? ' is-wide' : (kind === '소형' ? ' is-small' : '')) + '">' + kind + '</span>';
+      }
+      function routeStepRunBuses(info) {
+        var rows = Array.isArray(info && info.assignments) ? info.assignments : [];
+        var going = rows.filter(function(row) { return String(row && row.status_tone || '') !== 'danger'; });
+        var kinds = (going.length ? going : rows).map(function(row) { return String(row && row.bus_class_label || '').trim(); });
+        return { kinds: ROUTE_STEP_KINDS.filter(function(kind) { return kinds.indexOf(kind) >= 0; }), going: going.length, off: rows.length - going.length };
+      }
+      // The seats left in the buses of a departure on the road, null when not known of all of them.
+      function routeStepRunLeft(buses, time, going) {
+        var own = (buses || []).filter(function(bus) { return bus.departureTime === time && /^\d+석$/.test(bus.seats || ''); });
+        return own.length && own.length >= going ? own.reduce(function(sum, bus) { return sum + parseInt(bus.seats, 10); }, 0) : null;
+      }
+      function buildRouteStepRunHtml(run) {
+        var bus = routeStepRunBuses(run.info), state = String(run.info && run.info.state || ''), mark = '', tone = '';
+        if (run.waiting) mark = '<span class="route-departure-pending-spinner" role="img" aria-label="다시 계산 중"></span>';
+        else if (run.left != null && bus.off === 0) { mark = run.left > 0 ? '<span role="img" aria-label="잔여 ' + run.left + '석">' + run.left + '석</span>' : '만석'; }
+        else if (bus.off) { mark = bus.going ? bus.off + '대 결행' : '결행'; tone = 'off'; }
+        else if (state === 'loading') { mark = '확인 중'; tone = 'muted'; }
+        else if (!bus.going && ROUTE_STEP_NO_BUS.test(state)) { mark = state === 'not_assigned' && !run.gone ? '배차 전' : '배차 미확인'; tone = 'muted'; }
+        var buses = (run.board === '' ? '<span>출발</span>' : '') + (run.day ? '<span>' + escapeHtml(run.day) + '</span>' : '') +
+          bus.kinds.map(routeStepKindHtml).join('') +
+          (bus.going && !bus.kinds.length ? '<span>배차 확정</span>' : '') +
+          (bus.going > 1 ? '<span class="step-run-count">' + bus.going + '대</span>' : '');
+        var inside = '<span class="step-run-time">' + (run.board === null ? '<span class="step-run-blank" aria-hidden="true"></span>' : escapeHtml(run.board || run.time)) + '</span>' +
+          '<span class="step-run-bus">' + buses + '</span><span class="step-run-state' + (tone ? ' is-' + tone : '') + '">' + mark + '</span>';
+        return run.other
+          ? '<button type="button" class="step-run" data-step-run="' + escapeAttr(run.time) + '" title="이 시각으로 바꾸기">' + inside + '</button>'
+          : '<div class="step-run is-shown"' + (run.single ? '' : ' aria-current="true"') + '>' + inside + '</div>';
+      }
+      function buildRouteStepRunsHtml(date, runs) {
+        var day = formatVehicleServiceDate(date), info = runs[0].info;   // told by the answer about the bus, if not today
+        return (day || (info && info.state === 'loading') ? '<div class="step-run-date">' + (escapeHtml(day) || '<span class="step-run-blank" aria-hidden="true"></span>') + '</div>' : '') +
+          '<div class="step-run-list" role="group" aria-label="셔틀 시각">' + runs.map(buildRouteStepRunHtml).join('') + '</div>';
+      }
+      function routeStepRunsHtml(card, option) {
+        var state = routeStepRunState(option), times = routeStepRunTimes(option), shown = getOptionDisplayDepartureTime(option);
+        var live = routeStepRunToday(option), date = String(routeStepRunInfo(option, shown).service_date || '') || live;
+        // The buses of the chosen card are followed already (its route is the map's).
+        if (live && card.classList.contains('selected') && liveVehicleController && typeof liveVehicleController.buses === 'function') {
+          var buses = liveVehicleController.buses(option.route_id).filter(function(bus) { return bus.seats; });
+          if (buses.length) { state.seats = { at: Date.now(), buses: buses }; state.lookedAt = Date.now(); }
+        }
+        var seats = live && state.seats && Date.now() - state.seats.at < ROUTE_STEP_SEATS_MS ? state.seats.buses : null;
+        return buildRouteStepRunsHtml(date, times.map(function(time) {
+          var info = routeStepRunInfo(option, time), day = String(info.service_date || '');
+          return { time: time, board: routeStepRunBoard(option, time), info: info, day: day && date && day !== date ? formatVehicleServiceDate(day) : '',
+            left: routeStepRunLeft(seats, time, routeStepRunBuses(info).going), waiting: state.waiting === time,
+            other: time !== (state.waiting || shown), single: times.length < 2, gone: !!live && routeStepMinutesSince(routeDispatchAxisMinutes(time)) > 0 };
+        }));
+      }
+      function routeStepLegRunHtml(option, index, boardAt) {
+        var leg = getShuttleTransferTransitEntries(option)[index].leg, info = leg.__vehicleAssignment || { state: 'loading' }, time = getShuttleTransferLegDepartureTime(leg);
+        return buildRouteStepRunsHtml(info.service_date, [{ time: time, board: boardAt || '', info: info, left: null, single: true }]);
+      }
+      // An extra departure of today's dispatch, chosen in the trip's timetable: a line of its own, by when it leaves.
+      function routeStepExtraRunHtml(extra) {
+        var info = extra.vehicle || { state: 'loading' };
+        return buildRouteStepRunsHtml(info.service_date || getTodayKstDateText(), [{ time: extra.time, board: '', info: info, left: null, single: true }]);
+      }
+      // The lines on a card of the list and in the trip.
+      function mirrorRouteStepVehicles(card, option) {
+        card.querySelectorAll('.route-step-body [data-step-vehicle], .route-step-trip [data-step-vehicle]').forEach(function(node) {
+          var index = Number(node.getAttribute('data-step-vehicle'));
+          var html = index >= 0 ? routeStepLegRunHtml(option, index, node.getAttribute('data-step-at')) :
+            routeSteps.step === 'map' && option.__dispatchExtra ? routeStepExtraRunHtml(option.__dispatchExtra) : routeStepRunsHtml(card, option);
+          if (node.innerHTML !== html) node.innerHTML = html;
+        });
+      }
+      // Once for whatever came together.
+      function drawRouteStepRuns(option) {
+        var state = routeStepRunState(option);
+        if (state.drawing) return;
+        state.drawing = window.setTimeout(function() {
+          state.drawing = 0;
+          var card = routeSteps.step ? getLiveRouteCardForOption(option) : null;
+          if (card) mirrorRouteStepVehicles(card, option);
+          if (routeLine.view) syncRouteLineRunning();
+        }, 30);
+      }
+      // The lines came into sight: when the other departures are boarded is asked at once (our server knows), their buses
+      // once the card is looked at, after those of the cards' own departures.
+      function watchRouteStepRuns(card, option) {
+        var node = card.querySelector('.route-step-body [data-step-vehicle="-1"], .route-step-trip [data-step-vehicle="-1"]');
+        if (!node) return;
+        node.__stepRunsOf = option;
+        if (typeof window.IntersectionObserver !== 'function') { seeRouteStepRuns(node); return; }
+        if (!routeStepRunObserver) {
+          routeStepRunObserver = new window.IntersectionObserver(function(entries) {
+            entries.forEach(function(entry) {
+              window.clearTimeout(entry.target.__stepRunTimer);
+              if (entry.isIntersecting && entry.target.isConnected) { routeStepRunsInView.add(entry.target); seeRouteStepRuns(entry.target); }
+              else routeStepRunsInView.delete(entry.target);
+            });
+          });
+          document.addEventListener('visibilitychange', function() {
+            if (document.hidden || !routeSteps.step) return;
+            routeStepRunsInView.forEach(function(shown) {
+              if (!shown.isConnected) { routeStepRunsInView.delete(shown); return; }
+              drawRouteStepRuns(shown.__stepRunsOf);   // those gone meanwhile make room
+              seeRouteStepRuns(shown);
+            });
+          });
+        }
+        routeStepRunObserver.observe(node);
+      }
+      function seeRouteStepRuns(node) {
+        var option = node.__stepRunsOf;
+        if (!routeSteps.step) return;
+        askRouteStepBoards(option);
+        window.clearTimeout(node.__stepRunTimer);
+        node.__stepRunTimer = window.setTimeout(function() {
+          var card = routeSteps.step && node.isConnected ? getLiveRouteCardForOption(option) : null;
+          if (!card || !card.contains(node)) return;
+          askRouteStepBoards(option);
+          askRouteStepBuses(option);
+          lookRouteStepSeats(card, option);
+        }, ROUTE_STEP_LOOK_MS);
+      }
+      function askRouteStepBoards(option) {
+        var state = routeStepRunState(option), shown = getOptionDisplayDepartureTime(option), stop = routeStepBoardStop(option);
+        var sequence = Number(stop ? stop.sequence : (currentIsDepart ? option.nearest_stop_sequence : option.start_stop_sequence));
+        if (routeStepRunOffset(option) === 0 || !(sequence > 0)) return;
+        var times = routeStepRunTimes(option).filter(function(time) { return time !== shown && !Object.prototype.hasOwnProperty.call(state.boards, time); });
+        if (!times.length) return;
+        if (sharedRouteState.active) {
+          times.forEach(function(time) {
+            var stop = resolveRouteSummaryStops((getOptionExistingVariantDetail(option, time) || {}).route_stops, option, !!currentIsDepart).boardStop;
+            state.boards[time] = routeStepTimeText(stop && (stop.eta_time || stop.eta_display));
+          });
+          drawRouteStepRuns(option);
+          return;
+        }
+        times.forEach(function(time) { state.boards[time] = null; });
+        fetchJson(API_BASE + '/api/route-departure-times/batch', {
+          method: 'POST', headers: { 'Content-Type': simpleJsonContentType() },
+          body: JSON.stringify({ eta_reference_date: getTodayKstDateText(), items: times.map(function(time) {
+            return { route_id: Number(option.route_id), day_type: String(option.day_type || selectedDayType || 'weekday'), departure_time: time, stop_sequence: sequence };
+          }) })
+        }).then(function(result) {
+          return result.ok && result.data && Array.isArray(result.data.items) ? result.data.items : [];
+        }).catch(function() { return []; }).then(function(items) {
+          times.forEach(function(time) {
+            var item = items.filter(function(one) { return one.departure_time === time; })[0];
+            state.boards[time] = routeStepTimeText(item && item.time);
+          });
+          drawRouteStepRuns(option);
+        });
+      }
+      function askRouteStepBuses(option) {
+        var shown = getOptionDisplayDepartureTime(option), day = String(option.day_type || selectedDayType || 'weekday').trim();
+        var targets = routeStepRunTimes(option).filter(function(time) { return time !== shown; }).map(function(time) {
+          return { route_id: Number(option.route_id), day_type: day, departure_time: time, service_date: routeStepServiceDate(option, time),
+            key: vehicleAssignmentRequestKey(option.route_id, day, time), parent: option, apply: function() { drawRouteStepRuns(option); },
+            live: function() { return !!routeSteps.step && !!getLiveRouteCardForOption(option) && routeStepRunTimes(option).indexOf(time) >= 0; } };
+        }).filter(function(target) { return target.key && !vehicleAssignmentCache.has(target.key); });
+        if (targets.length) requestVehicleAssignmentTargets(targets);
+      }
+      // One of the departures shown is on its way to the stop: the seats left in the route's buses, asked once.
+      function lookRouteStepSeats(card, option) {
+        var state = routeStepRunState(option), offset = routeStepRunOffset(option) || 0, flags = window.__SG_FLAGS || {};
+        if (flags.mobile_step_seats === false || !liveVehicleController || typeof liveVehicleController.look !== 'function') return;
+        if (card.classList.contains('selected') || Date.now() - state.lookedAt < ROUTE_STEP_SEATS_MS) return;
+        var today = routeStepRunToday(option), onRoad = !today ? '' : routeStepRunTimes(option).filter(function(time) {
+          var minutes = routeDispatchAxisMinutes(time);
+          return minutes != null && routeStepMinutesSince(minutes) >= 0 && routeStepMinutesSince(minutes + offset) <= 0;
+        })[0];
+        var target = onRoad ? liveVehicleTargets(option, card, !!currentIsDepart)[0] : null;
+        if (!target) return;
+        state.lookedAt = Date.now();
+        liveVehicleController.look(Object.assign({}, target.context, { departure_time: onRoad, service_date: today })).then(function(buses) {
+          if (!buses || !buses.some(function(bus) { return bus.seats; })) return;
+          state.seats = { at: Date.now(), buses: buses };
+          drawRouteStepRuns(option);
+          window.setTimeout(function() { drawRouteStepRuns(option); }, ROUTE_STEP_SEATS_MS + 500);
+        });
+      }
+      // The buses of the chosen card's route moved on: their seats on its lines.
+      function syncRouteStepSeats() {
+        var option = routeSteps.step ? findCurrentRouteOptionById(currentPinnedRouteId) : null;
+        if (option && !isShuttleTransferOption(option)) drawRouteStepRuns(option);
+      }
+      // Another departure chosen on a card leaves the cards in their places until they are sorted anew: the one under
+      // the finger would otherwise move away from it.
+      var routeStepOrder = null;
+      function keepRouteStepOrder(displayed) {
+        if (!routeStepOrder || !routeSteps.step || routeStepOrder.serial !== routeRequestSerial || routeStepOrder.sort !== currentSortMode) return displayed;
+        var place = new Map(displayed.map(function(option, index) {
+          var before = routeStepOrder.options.indexOf(option);
+          return [option, before >= 0 ? before : routeStepOrder.options.length + index];
+        }));
+        return displayed.slice().sort(function(a, b) { return place.get(a) - place.get(b); });
+      }
+      function chooseRouteStepRun(card, option, placeName, isDepart, time) {
+        var state = routeStepRunState(option);
+        if (!routeStepOrder || routeStepOrder.serial !== routeRequestSerial || routeStepOrder.sort !== currentSortMode) {
+          routeStepOrder = { serial: routeRequestSerial, sort: currentSortMode, options: (currentRouteOptions || []).slice() };
+        }
+        disableArrivalByFirstCardAutoActivationForManualCard(card);
+        if (!card.classList.contains('selected')) activateRouteCardOptionView(card, option, placeName, isDepart);
+        state.waiting = time;
+        mirrorRouteStepVehicles(card, option);
+        function done() {
+          if (state.waiting !== time) return;
+          state.waiting = '';
+          drawRouteStepRuns(option);
+        }
+        selectRouteDeparture(card, option, placeName, isDepart, time).then(done, done);
+      }
+      function buildRouteStepRideHtml(leg, subway) {
+        var stops = Array.isArray(leg.stop_calls) ? leg.stop_calls.length - 1 : 0, seconds = Number(leg.duration_sec);
+        var text = [stops > 0 ? stops + '개 ' + (subway ? '역' : '정류장') : '', seconds > 0 ? formatRouteSegmentDuration(Math.max(1, Math.round(seconds / 60))) : ''].filter(Boolean).join(' · ');
+        var name = subway ? '' : '<span class="route-trip-ride-name">' + escapeHtml(buildTransitRouteNameOnly(leg.mode, leg.route_short_name || leg.route_long_name)) + '</span>';
+        return name || text ? '<div class="route-step-ride">' + name + (text ? '<span>' + escapeHtml(text) + '</span>' : '') + '</div>' : '';
+      }
+      var ROUTE_STEP_ROW_LABELS = { bus: '셔틀', 'transit-bus': '버스', subway: '지하철', stop: '하차', start: '출발' };
+      function buildRouteStepBodyHtml(option, timeline, isDepart) {
+        var transfer = isShuttleTransferOption(option), showTimes = !!(timeline && (timeline.has_eta || timeline.show_times));
+        if (transfer) keepRouteTripLegs(option);
+        var rows = routeStepRows(option, timeline, isDepart);
+        if (!rows.length) return '';
+        return '<div class="route-step-body">' + rows.map(function(row, index) {
+          var time = showTimes ? routeStepTimeText(row.point && row.point.time) : '', side = time ? '<span class="route-step-time">' + escapeHtml(time) + '</span>' : '';
+          var name = String(row.point && row.point.name || ''), line = '', extra = '';
+          if (row.kind === 'subway' || row.left === 'subway') name = routeTripStationName(name);
+          if (row.kind === 'bus') {
+            var entry = transfer ? getShuttleTransferTransitEntries(option)[row.shuttle] : null, own = entry ? routeTripLegOption(option, row.shuttle) : option;
+            var lineBtn = '<button type="button" class="route-step-line-btn" data-step-line="' + row.shuttle + '" aria-haspopup="dialog" aria-label="' + escapeAttr(String(own.route_name || '셔틀') + ' 노선정보') + '">노선정보</button>';
+            // A direct route's own name (.card-main) moves in here (syncRouteStepCard).
+            extra = '<div class="route-step-line"><div class="route-step-route-slot"' + (entry ? ' data-step-leg="' + row.shuttle + '"><div class="route-name">' + buildRouteTripLegNameHtml(option, own, entry.leg) + '</div>' : '>') + '</div>' + lineBtn + '</div>' +
+              '<div data-step-vehicle="' + row.shuttle + '" data-step-at="' + escapeAttr(time) + '"></div>';
+            if (!entry) noteRouteStepRun(option, timeline, time);
+          } else if (row.leg) {
+            if (row.kind === 'subway') line = '<span class="route-trip-line-name">' + escapeHtml(buildTransitRouteNameOnly(row.leg.mode, row.leg.route_short_name || row.leg.route_long_name)) + '</span> ';
+            extra = buildRouteStepRideHtml(row.leg, row.kind === 'subway');
+          } else if (row.choice) extra = buildRouteTripModeHtml(option, row.connector, isDepart);
+          else if (row.connector) extra = '<div class="route-step-way">' + routeTripWayTextHtml(row.connector.text, row.connector.distance_m) + '</div>';
+          return '<div class="route-step-row is-' + row.kind + (index ? '' : ' is-first') + (index < rows.length - 1 ? ' has-next' : '') + '"' +
+              (row.kind === 'subway' ? ' style="' + buildSubwayLineCssVariables(row.connector.subway_route_name) + '"' : '') + '>' +
+            '<span class="route-step-label"><span class="route-step-mark" aria-hidden="true">' + (row.kind === 'bus' || row.kind === 'transit-bus' ? ROUTE_LINE_BUS_SVG : '') + '</span>' + ROUTE_STEP_ROW_LABELS[row.kind] + '</span>' +
+            '<div class="route-step-main"><div class="route-step-title"><span class="route-step-name">' + line + escapeHtml(name) + '</span>' + side + '</div>' + extra + '</div>' +
+          '</div>';
+        }).join('') + '</div>';
+      }
       // ── Step 2: the trip ──
       function routeStepWaitText(visibleSummary) {
         if (!visibleSummary || !visibleSummary.has_eta) return '';
@@ -47282,25 +47798,22 @@
           });
         });
       }
-      function routeTripLegVehicleHtml(leg) {
-        var holder = document.createElement('div');
-        holder.innerHTML = buildVehicleAssignmentInfoHtml(leg.__vehicleAssignment || null, leg.operator || leg.agency_name || '');
-        formatRouteTripRun(holder);
-        return holder.innerHTML.trim();
+      function buildRouteTripLegNameHtml(option, own, leg) {
+        var days = runDaysLabel(own.departure_run_days[own.board_time] != null ? own.departure_run_days[own.board_time] : leg.run_days);
+        return (option.site_name ? '<span class="route-site-chip">' + escapeHtml(shortSiteName(own.site_name)) + '</span>' : '') +
+          (days ? '<span class="route-days-badge">' + escapeHtml(days) + '</span>' : '') +
+          '<span class="route-name-text">' + escapeHtml(own.route_name) + '</span>';
       }
       // The box of one of them, as a direct route's: its name on the badge that opens its page, the day's run, and
       // under it the stops passed.
       function buildRouteTripLegHtml(option, index, boardAt, alightAt) {
         var own = routeTripLegOption(option, index), leg = getShuttleTransferTransitEntries(option)[index].leg, id = 's' + index;
         var stops = routeStepShuttleStops(own, !!currentIsDepart), open = !!(routeSteps.rideStopsOpen && routeSteps.rideStopsOpen[id]);
-        var label = routeTripStopsLabelHtml(own, !!currentIsDepart, boardAt, alightAt), vehicle = routeTripLegVehicleHtml(leg);
-        var days = runDaysLabel(own.departure_run_days[own.board_time] != null ? own.departure_run_days[own.board_time] : leg.run_days);
+        var label = routeTripStopsLabelHtml(own, !!currentIsDepart, boardAt, alightAt);
         return '<div class="route-trip-run-box"><div class="route-trip-route-slot" data-trip-leg="' + index + '">' +
               '<div class="route-name" role="button" tabindex="0" aria-label="' + escapeAttr(own.route_name + ' 노선 정보 보기') + '">' +
-                (option.site_name ? '<span class="route-site-chip">' + escapeHtml(shortSiteName(own.site_name)) + '</span>' : '') +
-                (days ? '<span class="route-days-badge">' + escapeHtml(days) + '</span>' : '') +
-                '<span class="route-name-text">' + escapeHtml(own.route_name) + '</span></div></div>' +
-            '<div class="route-trip-vehicle"' + (vehicle ? '' : ' hidden') + '>' + vehicle + '</div></div>' +
+                buildRouteTripLegNameHtml(option, own, leg) + '</div></div>' +
+            '<div data-step-vehicle="' + index + '" data-step-at="' + escapeAttr(routeStepTimeText(boardAt)) + '"></div></div>' +
           (stops.between.length
             ? '<div class="route-trip-stops-section"><button type="button" class="route-trip-stops-btn" data-trip-ride-stops="' + id + '" aria-expanded="' + open + '"><span>' + (label || '정류장 보기') + '</span><span class="route-trip-chevron" aria-hidden="true"></span></button>' +
               '<div class="route-trip-stops" data-ride="' + id + '"' + (open ? '' : ' hidden') + '>' + buildRouteTripBetweenHtml(own, !!currentIsDepart) + '</div></div>'
@@ -47310,11 +47823,10 @@
       function mirrorRouteTripLegs(card, option) {
         keepRouteTripLegs(option);
         getShuttleTransferTransitEntries(option).forEach(function(entry, index) {
-          var slot = card.querySelector('.route-step-trip [data-trip-leg="' + index + '"]'), list = card.querySelector('.route-step-trip .route-trip-stops[data-ride="s' + index + '"]');
-          var vehicle = slot && slot.parentNode.querySelector('.route-trip-vehicle'), html = routeTripLegVehicleHtml(entry.leg);
-          if (vehicle) { if (vehicle.innerHTML !== html) vehicle.innerHTML = html; vehicle.hidden = !html; }
+          var list = card.querySelector('.route-step-trip .route-trip-stops[data-ride="s' + index + '"]');
           if (list) list.innerHTML = buildRouteTripBetweenHtml(routeTripLegOption(option, index), !!currentIsDepart);
         });
+        mirrorRouteStepVehicles(card, option);
         bindRouteStopEtaClicks(card, option);
         syncRouteLine();
       }
@@ -47365,13 +47877,7 @@
           target.innerHTML = buildRouteTripBetweenHtml(option, !!currentIsDepart);
           bindRouteStopEtaClicks(card, option);
         }
-        var info = panel && panel.querySelector('.route-operator-info');
-        var vehicle = card.querySelector('.route-step-trip .route-trip-vehicle');
-        if (vehicle && info) {
-          vehicle.innerHTML = info.innerHTML;
-          formatRouteTripRun(vehicle);
-          vehicle.hidden = info.style.display === 'none' || !vehicle.innerHTML.trim();
-        }
+        mirrorRouteStepVehicles(card, option);
         syncRouteLine();
       }
       // Under the bus leg: the stops passed between boarding and alighting (those two are on the rail already),
@@ -47384,22 +47890,6 @@
         var between = from >= 0 && to > from ? shown.rows.slice(from + 1, to) : [];
         if (!between.length) return '';
         return buildRouteStopsHtml(option, between, shown.reportTime, isDepart, { plain: true, pending: !routeStopsHaveVariantDetail(shown.rows) });
-      }
-      // The day's run in the bus leg's box: its date in front of the first bus (company · plate, class, status)
-      // instead of a title of its own; while the buses are looked up, "운행 정보 확인중" after the date.
-      function formatRouteTripRun(node) {
-        var title = node.querySelector('.route-vehicle-title');
-        var row = node.querySelector('.route-vehicle-row');
-        if (!title || !row) return;
-        var date = String(title.textContent || '').replace(/\s*운행\s*정보\s*$/, '').trim();
-        title.parentNode.removeChild(title);
-        if (row.classList.contains('route-vehicle-loading')) row.textContent = '운행 정보 확인중';
-        if (!date) return;
-        var span = document.createElement('span');
-        span.className = 'route-trip-run-date';
-        span.textContent = date;
-        row.insertBefore(document.createTextNode(' · '), row.firstChild);
-        row.insertBefore(span, row.firstChild);
       }
       // The trip's own choice of 도보 or 대중교통, the same one as on the card of step 1 (what was chosen there is
       // chosen here): the two buttons, and under them how far the walk is, or beside 대중교통, once it is chosen,
@@ -47516,7 +48006,7 @@
               : icon === 'start' || icon === 'arrive' ? '<span class="route-time-point-icon ' + icon + '" aria-hidden="true"></span>'
               : '<span class="route-step-icon ' + icon + '"' + (icon === 'subway' ? ' style="' + buildSubwayLineCssVariables(next.subway_route_name) + '"' : '') + ' aria-hidden="true"></span>') + '</span>' +
             '<div class="route-trip-point-main"><span class="route-trip-point-name" data-trip-spot-name role="button" tabindex="0">' + line + escapeHtml(station ? routeTripStationName(point && point.name) : String(point && point.name || '')) + '</span>' +
-              (role ? '<span class="route-trip-point-role">' + escapeHtml(role === '탑승' ? '승차' : role) + '</span>' : '') + '</div>' +
+              (role ? ' <span class="route-trip-point-role">' + escapeHtml(role === '탑승' ? '승차' : role) + '</span>' : '') + '</div>' +
             (time ? '<span class="route-trip-point-time">' + escapeHtml(time) + '</span>' : '') +
           '</div>';
           // What belongs to the point: a ride's box to where it is boarded, a walk's text to the start.
@@ -47553,9 +48043,10 @@
                   '<span>' + (label || '정류장 보기') + '</span><span class="route-trip-chevron" aria-hidden="true"></span></button>' +
                   '<div class="route-trip-stops"' + (routeSteps.stopsOpen ? '' : ' hidden') + '></div>'
               : (label ? '<div class="route-trip-stops-text">' + label + '</div>' : '');
-            // The run of the day is copied in from the timetable panel's vehicle box (mirrorRouteTripStops).
+            // The departures as on the card of the list; whose buses they are is on the route's page.
+            noteRouteStepRun(option, timeline, time);
             main = '<div class="route-trip-run-box"><div class="route-trip-route-slot"></div>' +
-                '<div class="route-trip-vehicle" hidden></div>' +
+                '<div data-step-vehicle="-1"></div>' +
               '</div>' +
               (stopsHtml ? '<div class="route-trip-stops-section">' + stopsHtml + '</div>' : '');
           }
@@ -47618,6 +48109,18 @@
         }
       }
 
+      // On the trip of a shared link, where favorite and share are otherwise: when it was shared and, on the right, the
+      // way to today's routes. Under it what became of a departure that was only in one day's dispatch.
+      function syncSharedRouteLine(card) {
+        var actions = card.querySelector('.route-card-actions'), old = card.querySelectorAll('.route-shared-line, .route-shared-note');
+        if (!actions || routeSteps.step !== 'map' || !sharedRouteState.active) { old.forEach(function(node) { node.remove(); }); return; }
+        if (old.length) return;
+        actions.insertAdjacentHTML('beforeend', '<div class="route-shared-line"><span class="route-shared-line-time">' + escapeHtml((formatSharedStamp(sharedRouteState.createdAt) || '공유 시점') + ' 기준') + '</span>' +
+          '<button type="button" class="route-shared-line-btn" title="최신 정보로 다시 검색"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 5v6h-6"></path></svg>다시 검색</button></div>');
+        if (sharedRouteState.extraDeparture) actions.insertAdjacentHTML('afterend', '<div class="route-shared-note">' + escapeHtml(sharedRouteBannerMessage()) + '</div>');
+        actions.querySelector('.route-shared-line-btn').addEventListener('click', function(e) { e.stopPropagation(); runLatestSearchFromSharedRoute(); });
+      }
+
       // Called whenever a card's times change (syncRouteCardTimeSummary): the step 1 rows, and step 2's trip
       // for the route on the map. The route's name and its bus status line (.card-main) move into the card's slot.
       function syncRouteStepCard(card, option, placeName, isDepart, timeline, visibleSummary) {
@@ -47642,37 +48145,43 @@
           return;
         }
         card.appendChild(block);
-        var slot = block.querySelector('.route-step-route-slot, .route-trip-route-slot:not([data-trip-leg])');
+        var slot = block.querySelector('.route-step-route-slot:not([data-step-leg]), .route-trip-route-slot:not([data-trip-leg])');
         if (main) {
           if (slot) slot.appendChild(main);
           else card.insertBefore(main, card.querySelector('.route-mode-row') || card.querySelector('.route-time-summary-body'));
         }
         bindRouteStepCard(card, block, option, placeName, isDepart);
+        syncSharedRouteLine(card);
         // In the trip the route's badge is the way to its page.
         var badge = main && main.querySelector('.route-name');
         if (badge) {
           if (onMap && slot) { badge.setAttribute('role', 'button'); badge.setAttribute('tabindex', '0'); badge.setAttribute('aria-label', String(option.route_name || '노선') + ' 노선 정보 보기'); }
           else ['role', 'tabindex', 'aria-label'].forEach(function(name) { badge.removeAttribute(name); });
         }
+        mirrorRouteStepVehicles(card, option);
+        if (!isShuttleTransferOption(option)) watchRouteStepRuns(card, option);
         if (onMap) {
           placeRouteTripPanel(card, block, option);
           syncRouteTripFooter(visibleSummary, option);
           requestAnimationFrame(syncRouteTripSheet);
           if (routeTripHold) keepRouteTripRow();
           else if (listWrap && listWrap.scrollTop !== scrolled) listWrap.scrollTop = scrolled;
+        } else {
+          card.classList.toggle('has-step-badges', !!card.querySelector('.route-card-actions-badge'));
         }
       }
-      // ── The way's buttons stay under the finger ──
+      // ── The way's buttons, and the shuttle's departures, stay under the finger ──
       // A tap on one draws the trip again, longer or shorter, up to three times (looked up, found, the day's run filled
       // in above it). Their row keeps its place on the screen through all of it, until the sheet is touched again. A
       // trip too short for that place gets an empty block under it, which goes as it is scrolled out of sight.
       var routeTripHold = null, routeTripRoom = null, routeTripRoomPx = 0;
-      function routeTripWayRow() {
+      function routeTripWayRow(what) {
         var card = routeSteps.step === 'map' && !routeLine.view ? routeLineCard() : null;
-        return card ? card.querySelector('.route-trip-mode-row') : null;
+        return card ? card.querySelector(what) : null;
       }
-      function holdRouteTripRow() {
-        var listWrap = routeStepsListWrap(), row = routeTripWayRow();
+      function holdRouteTripRow(what) {
+        what = '.route-step-trip ' + (what || '.route-trip-mode-row');
+        var listWrap = routeStepsListWrap(), row = routeTripWayRow(what);
         routeTripHold = null;
         if (!listWrap || !row) return;
         if (!routeTripRoom) {
@@ -47682,10 +48191,10 @@
           // Before the frame with the new height is painted.
           if (typeof ResizeObserver === 'function') new ResizeObserver(keepRouteTripRow).observe(routeOptionsWrap);
         }
-        routeTripHold = { top: row.getBoundingClientRect().top - listWrap.getBoundingClientRect().top };
+        routeTripHold = { what: what, top: row.getBoundingClientRect().top - listWrap.getBoundingClientRect().top };
       }
       function keepRouteTripRow() {
-        var listWrap = routeStepsListWrap(), row = routeTripHold ? routeTripWayRow() : null;
+        var listWrap = routeStepsListWrap(), row = routeTripHold ? routeTripWayRow(routeTripHold.what) : null;
         if (!listWrap || !row) return;
         var off = row.getBoundingClientRect().top - listWrap.getBoundingClientRect().top - routeTripHold.top;
         if (Math.abs(off) < 0.5) return;
@@ -47723,6 +48232,7 @@
           var stops = target.closest('[data-trip-stops]');
           var rideStops = target.closest('[data-trip-ride-stops]');
           var badge = target.closest('.route-trip-route-slot .route-name');
+          var line = target.closest('[data-step-line]'), run = target.closest('[data-step-run]');
           var inside = target.closest('.route-step-transit, .route-step-mode, .route-trip-mode-row');
           var spot = target.closest('[data-trip-spot]'), own = target.closest('button, a, input, .is-clickable, [role="button"]:not([data-trip-spot-name])');
           if (spot && (!own || !spot.contains(own))) {
@@ -47731,11 +48241,12 @@
             openRouteTripSpot(option, isDepart, spot);
             return;
           }
-          if (!(mode || policy || transit || more || retry || depart || stops || rideStops || badge || inside)) return;
+          if (!(mode || policy || transit || more || retry || depart || stops || rideStops || badge || line || run || inside)) return;
           e.preventDefault();
           e.stopPropagation();
           var state = routeStepTransitState(option);
           if (mode || policy || transit || more || retry) holdRouteTripRow();
+          else if (run) holdRouteTripRow('[data-step-vehicle="-1"]');
           if (mode) {
             if (mode.getAttribute('data-step-mode') === 'walk') chooseRouteStepWalk(card, option, placeName, isDepart);
             else chooseRouteStepTransit(card, option, placeName, isDepart, state ? state.policy : getRouteActiveTransitModePolicy(option));
@@ -47768,6 +48279,10 @@
             rideStops.setAttribute('aria-expanded', String(open[index]));
           } else if (badge) {
             openRouteLine(routeTripLegOf(badge));
+          } else if (line) {
+            openRouteLineSheet(card, option, Number(line.getAttribute('data-step-line')), placeName, isDepart);
+          } else if (run) {
+            chooseRouteStepRun(card, option, placeName, isDepart, run.getAttribute('data-step-run'));
           }
         });
         block.addEventListener('keydown', function(e) {
@@ -47841,7 +48356,7 @@
       // Another departure keeps the way chosen for the one before it: 대중교통 is looked up again for the new time (with
       // the same kind, and the same line when it was picked from the choices), 도보 stays 도보.
       function routeStepWay(option) {
-        if (routeSteps.step !== 'map' || isShuttleTransferOption(option)) return null;
+        if (!routeSteps.step || isShuttleTransferOption(option)) return null;
         var time = routeStepTransitTime(option), state = routeStepTransitState(option);
         var selected = getSelectedTransitOption(option, time);
         return {
@@ -47959,7 +48474,7 @@
         syncRouteStepsTop();
         forceMainMapRelayout();
         disableArrivalByFirstCardAutoActivationForManualCard(card);
-        trackRouteResultAction(option, 'route_select');
+        if (!sharedRouteState.active) trackRouteResultAction(option, 'route_select');
         activateRouteCardOptionView(card, option, placeName, isDepart);
         // The timetable panel shown in the trip: its departures marked, its stops with their times.
         if (!isShuttleTransferOption(option)) hydrateRouteDetailPanel(card, option, placeName, isDepart, null, false);
@@ -47975,15 +48490,30 @@
         scheduleMainMapRelayout();
         scheduleRouteTripFit(320);
       }
-      function leaveRouteStepMap() {
-        if (routeSteps.step !== 'map') return false;
-        // One step at a time: a stop on its own, the route's page, the trip, the list.
-        if (leaveRouteLineStep()) return true;
+      function showRouteStepsList() {
         cancelRouteTripFit();
         routeSteps.step = 'list';
         applyRouteStepsClasses();
         resultsPanel.classList.remove('sheet-dragging');
         resultsPanel.style.height = '';
+      }
+      // A shared link has one route and no list to choose it from: its trip opens at once, also when the switch or a
+      // phone's width comes after the link was shown.
+      function openSharedRouteTrip() {
+        if (!sharedRouteState.active || routeSteps.step !== 'list' || !routeOptionsWrap) return;
+        var card = routeOptionsWrap.querySelector('.route-option-card'), option = card ? getCurrentRouteOptionForCard(card) : null;
+        if (!option) return;
+        cancelSharedRoutePanelAttention(false);
+        removeRouteSnapshotBanner();
+        openRouteStepMap(card, option, currentPlaceName, currentIsDepart);
+      }
+      function leaveRouteStepMap() {
+        if (routeSteps.step !== 'map') return false;
+        // One step at a time: a stop on its own, the route's page, the trip, the list.
+        if (leaveRouteLineStep()) return true;
+        // A shared route came straight to its trip: behind it is the home screen, no list.
+        if (sharedRouteState.active) { goBackFromRouteOptions(); return true; }
+        showRouteStepsList();
         var selected = routeOptionsWrap && routeOptionsWrap.querySelector('.route-option-card.selected');
         var option = selected ? getCurrentRouteOptionForCard(selected) : null;
         if (option) syncRenderedRouteCardsForOption(option, currentPlaceName, currentIsDepart);
@@ -48004,8 +48534,8 @@
       // They come and go while the fingers still zoom, as the line gets its width (syncRouteTripZoom).
       var ROUTE_TRIP_NAME_LEVEL = 7;
       var ROUTE_TRIP_STOPS_LEVEL = 6;
-      var ROUTE_TRIP_BUS_SEATS_LEVEL = 6;   // a bus on the road says the seats left from here on, when it left from there
-      var ROUTE_TRIP_BUS_TIME_LEVEL = 5;
+      var ROUTE_TRIP_BUS_TIME_LEVEL = 6;    // a bus on the road says when it left from here on, the seats left from there
+      var ROUTE_TRIP_BUS_SEATS_LEVEL = 5;
       var ROUTE_TRIP_PIN_TIP = 0.935;       // where in its image a pin's tip is, from the top
       // The start and arrival pins are in front of the buses, also of the one in navy (vehicle + 1).
       var ROUTE_TRIP_MARK_Z = { stop: 20, end: 26, pin: ROUTE_OVERLAY_LAYERS.vehicle + 10, bubble: ROUTE_OVERLAY_LAYERS.label };
@@ -48157,11 +48687,11 @@
         syncRouteTripMarks(level, !scale);
         syncRouteTripBuses(level);
       }
-      // What a bus on the road says at this zoom: nothing on the whole trip, the seats left with the stops' names, when
-      // it left a step closer.
+      // What a bus on the road says at this zoom: nothing on the whole trip, when it left with the stops' names, the
+      // seats left a step closer.
       function syncRouteTripBuses(level) {
         var near = Math.round(level);
-        mapContainer.setAttribute('data-bus-zoom', near <= ROUTE_TRIP_BUS_TIME_LEVEL ? '2' : near <= ROUTE_TRIP_BUS_SEATS_LEVEL ? '1' : '0');
+        mapContainer.setAttribute('data-bus-zoom', near <= ROUTE_TRIP_BUS_SEATS_LEVEL ? '2' : near <= ROUTE_TRIP_BUS_TIME_LEVEL ? '1' : '0');
       }
       // While it zooms the SDK stretches the drawing of its lines like a picture: a line got up to two and a half
       // times as thick under two fingers and jumped back to its width at the end. Each step takes that out again, so
@@ -48652,6 +49182,7 @@
       // name, the stop in the middle of the map, a low sheet with its crowding and arrival. '<' (and Back) goes
       // one step back, X straight to the trip.
       function routeLineCard() {
+        if (routeLine.modal) return getLiveRouteCardForOption(routeLine.modal);
         return routeOptionsWrap ? routeOptionsWrap.querySelector('.route-option-card.selected') : null;
       }
       function routeLineOption() {
@@ -48662,9 +49193,12 @@
       }
       function resetRouteLine() {
         routeLine.view = '';
+        routeLine.modal = null;
         routeLine.stop = -1;
         routeLine.leg = -1;
         routeLine.trip = routeLine.line = routeLine.drawn = routeLine.bus = null;
+        routeLine.look = '';
+        routeLine.minutes = 0;
         routeLine.html = '';
         if (routeLineEl) routeLineEl.innerHTML = '';
       }
@@ -48698,8 +49232,6 @@
         routeLine.trip = { sheet: routeStepSheetState(), scroll: listWrap ? listWrap.scrollTop : 0 };
         routeLine.timesOpen = false;
         routeLine.earlierOpen = false;
-        // The buses' list is open for one tapped on the map.
-        routeLine.busesOpen = !!bus;
         routeLine.bus = bus || null;
         showRouteLineView('line', -1, 'sheet-half', 0);
         return true;
@@ -48717,28 +49249,34 @@
           }
           if (leg < 0) return null;
         }
+        // It is on the road, so today's: asked for as such before the card asks for its new departure.
+        askRouteLineRuns(leg < 0 ? trip : routeTripLegOption(trip, leg), [String(selection.departureTime || '')], true);
         var chosen = selection.other ? Promise.resolve(false) : selectRouteDepartureFromVehicle(selection);
-        var bus = { time: String(selection.departureTime || ''), routeId: Number(selection.target.context.route_id), vehicleId: selection.vehicleId || '', lat: lat, lon: lon,
+        // Picked in the list: all the buses of the departure.
+        var bus = { time: String(selection.departureTime || ''), routeId: Number(selection.target.context.route_id), vehicleId: !selection.listed && selection.vehicleId || '', lat: lat, lon: lon,
           // Tapped on a map closer than that, it stays where it is: two buses side by side would be one again.
           level: selection.listed ? ROUTE_LINE_BUS_LEVEL : Math.min(map.getLevel(), ROUTE_LINE_BUS_LEVEL) };
         if (routeLine.view) {
+          if (routeLine.leg !== leg) routeLine.minutes = 0;
           routeLine.leg = leg;
           routeLine.bus = bus;
-          routeLine.busesOpen = true;
+          routeLine.look = '';
           routeLine.line = null;
-          // Picked in the list, the list stays where it is.
+          // Picked in the list, the list and the sheet stay where they are.
           var listWrap = selection.listed ? routeStepsListWrap() : null;
-          showRouteLineView('line', -1, 'sheet-half', listWrap ? listWrap.scrollTop : 0);
+          showRouteLineView('line', -1, selection.listed ? routeStepSheetState() : 'sheet-half', listWrap ? listWrap.scrollTop : 0);
         } else openRouteLine(leg, bus);
-        revealRouteLineBus();
+        if (!selection.listed) revealRouteLineRun();
         return chosen;
       }
-      // A long list scrolls just as far as it takes for the bus looked at to be in sight above the half sheet's edge.
-      function revealRouteLineBus() {
-        var listWrap = routeStepsListWrap(), row = routeLineEl ? routeLineEl.querySelector('.route-line-bus-row.is-current') : null;
+      // A long list scrolls just as far as it takes for the departure looked at to be in sight above the sheet's edge.
+      function revealRouteLineRun() {
+        var listWrap = routeLine.modal ? routeLineSheetBody : routeStepsListWrap();
+        var row = routeLineEl ? routeLineEl.querySelector('.route-line-dep.is-looked') || routeLineEl.querySelector('.route-line-dep.is-chosen') : null;
         if (!listWrap || !row || !row.offsetHeight) return;
-        var bar = document.getElementById('sheetDragArea');
-        var over = row.getBoundingClientRect().bottom - listWrap.getBoundingClientRect().top + 12 - (routeTripHeights().half - (bar ? bar.offsetHeight : 0));
+        var bar = document.getElementById('sheetDragArea'), heights = routeLine.modal ? null : routeTripHeights();
+        var room = heights ? (routeStepSheetState() === 'sheet-full' ? heights.full : heights.half) - (bar ? bar.offsetHeight : 0) : listWrap.clientHeight;
+        var over = row.getBoundingClientRect().bottom - listWrap.getBoundingClientRect().top + 12 - room;
         if (over > 0) listWrap.scrollTop += Math.ceil(over);
       }
       // The buses on the route, the first to have left first. current: the one tapped, or those of the trip's departure.
@@ -48827,6 +49365,7 @@
       // Every stop and the whole way of the line. Drawn once for what it shows: a card drawn again (its times came,
       // the walk was found) and a stop opened leave it as it is.
       function drawRouteLineOnMap(option, placeName, isDepart) {
+        if (routeLine.modal) return false;
         if (isShuttleTransferOption(option)) option = routeLineOption();
         if (!option) return false;
         var rows = routeLineRows(option);
@@ -48877,14 +49416,16 @@
         if (barName) barName.textContent = name;
         var isDepart = !!currentIsDepart, shown = routeShownStops(option);
         var html = routeLine.view === 'stop' ? buildRouteLineStopHtml(option, shown, isDepart) : buildRouteLineHtml(option, shown, isDepart);
-        if (html === routeLine.html) return;
+        if (html === routeLine.html) { syncRouteLineRunning(); return; }   // its departures may say something else
         routeLine.html = html;
         routeLineEl.innerHTML = html;
+        if (routeLine.modal) {
+          // In the sheet over the list the name and what stands under it stay while the rest scrolls.
+          routeLineSheetHead.innerHTML = '';
+          routeLineEl.querySelectorAll('.route-line-title, .route-line-head').forEach(function(node) { routeLineSheetHead.appendChild(node); });
+        }
         if (routeLine.view === 'line') dressRouteLineStops(option, shown.rows, isDepart);
         bindRouteStopEtaClicks(routeLineEl, option);
-        routeLineEl.querySelectorAll('.legend-help').forEach(function(button) {
-          bindRouteLegendHelp(button, ROUTE_DISPATCH_HELP[button.getAttribute('data-help')] || '');
-        });
         syncRouteLineRunning();
         drawRouteLineOnMap(option, currentPlaceName, isDepart);
       }
@@ -48907,34 +49448,15 @@
         var site = String(option.site_name || getSiteNameById(option.site_id || selectedSiteId) || '').trim();
         var sub = [site, routeLineDaysText(option)].filter(Boolean).join(' · ');
         var first = times[0] || '', last = times[times.length - 1] || '';
-        var card = routeLineCard();
         // The title is a child of the page itself: it stays at the top of the sheet while the rest scrolls.
         return '<div class="route-line-title">' + ROUTE_LINE_BUS_SVG + '<span class="route-line-name">' + escapeHtml(String(option.route_name || '')) + '</span></div>' +
           '<div class="route-line-head">' +
             (sub ? '<div class="route-line-sub">' + escapeHtml(sub) + '</div>' : '') +
             '<div class="route-line-run">' + escapeHtml(first && last && first !== last ? first + '~' + last : first) + '<span class="route-line-running"></span></div>' +
           '</div>' +
-          '<div class="route-line-buses" hidden></div>' +
-          (times.length ? '<button type="button" class="route-line-times-btn" data-line-times="1" aria-expanded="' + !!routeLine.timesOpen + '">' +
-              '<span>출발 시간<span class="route-line-times-count">' + times.length + '회</span></span><span class="route-trip-chevron" aria-hidden="true"></span></button>' +
-            '<div class="route-line-times"' + (routeLine.timesOpen ? '' : ' hidden') + '>' + buildRouteLineTimesHtml(card) + '</div>' : '') +
+          (times.length ? '<div class="route-line-times"></div>' : '') +
           '<div class="route-line-stops">' + (shown.note ? '<div class="route-stops-assumed-note">' + escapeHtml(shown.note) + '</div>'
             : buildRouteStopsHtml(option, shown.rows, shown.reportTime, isDepart, { alike: true, pending: !routeStopsHaveVariantDetail(shown.rows) })) + '</div>';
-      }
-      // The departures as the card's own timetable panel has them (the one shown, the days, today's dispatch and
-      // the legend); a tap on one is passed on to it.
-      function buildRouteLineTimesHtml(card) {
-        var panel = card && card.querySelector('.route-detail-panel');
-        if (!panel) return '';
-        if (routeLine.leg >= 0) {
-          var part = panel.querySelectorAll('.transfer-timetable-departures .transfer-timetable-section')[routeLine.leg];
-          return part ? '<div class="' + escapeAttr(panel.className) + '">' + Array.prototype.slice.call(part.children, 1).map(function(node) { return node.outerHTML; }).join('') + '</div>' : '';
-        }
-        var html = '';
-        for (var node = panel.firstElementChild; node && !node.classList.contains('route-stops-divider'); node = node.nextElementSibling) {
-          if (!node.classList.contains('detail-title')) html += node.outerHTML;
-        }
-        return '<div class="' + escapeAttr(panel.className) + '">' + html + '</div>';
       }
       // The rail, and the stops well before the boarding stop folded away behind a button.
       function dressRouteLineStops(option, rows, isDepart) {
@@ -48947,7 +49469,7 @@
           item.classList.toggle('is-last', index === items.length - 1);
           item.hidden = index < folded;
           var label = item.querySelector('.route-stop-label');
-          if (label) { label.setAttribute('role', 'button'); label.setAttribute('tabindex', '0'); }
+          if (label && !routeLine.modal) { label.setAttribute('role', 'button'); label.setAttribute('tabindex', '0'); }
         });
         if (!folded) return;
         var more = document.createElement('button');
@@ -48959,7 +49481,7 @@
       }
       // The stops folded away come in above the ones on the screen, which stay where they are.
       function openRouteLineEarlier(button) {
-        var listWrap = routeStepsListWrap(), item = routeLineEl.querySelector('.route-stop-item:not([hidden])');
+        var listWrap = routeLine.modal ? routeLineSheetBody : routeStepsListWrap(), item = routeLineEl.querySelector('.route-stop-item:not([hidden])');
         var before = item ? item.getBoundingClientRect().top : 0;
         routeLine.earlierOpen = true;
         button.remove();
@@ -48980,75 +49502,345 @@
             '<span>도착 예상' + part('.route-stop-eta') + '</span>' +
           '</div></div>';
       }
-      // "3대 운행 중", from the buses the map shows for the route; nothing while that is not known (another day's
-      // timetable, a browser without live positions). A tap on it folds the list of them in and out.
+      // "3대 운행 중", from the buses the map shows for the route; nothing while that is not known (a browser without live
+      // positions). Of another day's departures the day itself.
       function syncRouteLineRunning() {
-        var node = routeLineEl && routeLine.view ? routeLineEl.querySelector('.route-line-running') : null;
-        if (!node) return;
-        var count = liveVehicleController && typeof liveVehicleController.running === 'function' ? liveVehicleController.running(routeLine.leg >= 0 ? (routeLineOption() || {}).route_id : null) : null;
-        var listed = syncRouteLineBuses();
-        var text = count == null ? '' : '<b>' + Number(count) + '대</b> 운행 중';
-        var html = text && (node.previousSibling ? ' · ' : '') + (listed ? '<button type="button" class="route-line-running-btn" data-line-buses="1" aria-expanded="' + !!routeLine.busesOpen + '"><span>' + text + '</span><span class="route-trip-chevron" aria-hidden="true"></span></button>' : text);
+        var node = routeLineEl && routeLine.view ? (routeLine.modal ? routeLineSheetHead : routeLineEl).querySelector('.route-line-running') : null;
+        var option = node && routeLineOption();
+        if (!option) return;
+        var list = routeLineRuns(option);
+        var count = liveVehicleController && typeof liveVehicleController.running === 'function' ? liveVehicleController.running(routeLine.leg >= 0 ? option.route_id : null) : null;
+        var text = !list.today && list.date ? '<b>' + formatVehicleServiceDate(list.date) + '</b> 운행' : count == null ? '' : '<b>' + Number(count) + '대</b> 운행 중';
+        var html = text && (node.previousSibling ? ' · ' : '') + text;
         if (node.innerHTML !== html) node.innerHTML = html;
+        syncRouteLineTimes(option, list);
       }
-      // Every bus on the route: when it left, its number, how full it is, the seats left. The one looked at stands out;
-      // it stays named here when its position is lost. A tap on another is a tap on it on the map. Says how many it lists.
-      function syncRouteLineBuses() {
-        var box = routeLineEl.querySelector('.route-line-buses'), option = routeLineOption();
-        if (!box || !option) return 0;
-        var shown = getOptionDisplayDepartureTime(option), change = routeDepartureSelections.get(option);
-        var rows = routeLineBuses(option), tapped = routeLine.bus;
-        if (tapped && !rows.some(function(bus) { return bus.current; })) {
-          var after = rows.filter(function(bus) { return String(bus.departureTime) <= tapped.time; }).length;
-          rows.splice(after, 0, { departureTime: tapped.time, current: true, lost: true });
+      // ── The departures on the route's page ──
+      // One list says all of a departure: the days it runs on, the kinds of its buses, how it stands (on the road with the
+      // seats left, its buses assigned, called off) and, of the one chosen, who drives it. Folded, that one stays. A tap on
+      // another chooses it, as in the card's own timetable; one that cannot be (a shuttle of a trip with a change) only
+      // says who drives it.
+      function routeLineChosenTime(option) {
+        var change = routeDepartureSelections.get(option), extra = option.__dispatchExtra;
+        return change && change.pending ? change.departureTime : extra && extra.time || getOptionDisplayDepartureTime(option);
+      }
+      // Today's date when the page is about today's departures.
+      function routeLineToday(option, chosen, buses) {
+        return routeStepRunToday(option, chosen) || (routeStepRunsToday(option, chosen) && (routeLine.bus || buses.some(function(bus) { return bus.departureTime === chosen; })) ? getTodayKstDateText() : '');
+      }
+      // How long the shuttle is on its way, in minutes: kept from the first departure the page shows, for all of them alike.
+      function routeLineMinutes(option) {
+        if (routeLine.minutes || option.__dispatchExtra) return routeLine.minutes || 120;
+        var shown = routeShownStops(option), last = shown.rows[shown.rows.length - 1], end = routeStepTimeText(last && (last.eta_time || last.eta_display));
+        routeLine.minutes = shown.time && end ? getForwardClockDiffMinutes(shown.time, end) || 0 : 0;
+        return routeLine.minutes || 120;
+      }
+      function routeLineRuns(option) {
+        var chosen = routeLineChosenTime(option), buses = routeLineBuses(option), today = routeLineToday(option, chosen, buses);
+        var day = String(option.day_type || selectedDayType || 'weekday').trim(), looked = routeLine.bus ? routeLine.bus.time : routeLine.look;
+        function infoOf(time) {
+          var entry = vehicleAssignmentCache.get(vehicleAssignmentRequestKey(option.route_id, day, time));
+          return entry ? entry.result || { state: 'loading' } : null;
         }
-        // The times of the stops below stay the trip's when the bus tapped runs another departure.
-        var other = tapped && tapped.time && shown && tapped.time !== shown && !(change && change.pending) ? '정류장 시각은 ' + shown + ' 출발 기준' : '';
-        routeLine.busKeys = rows.map(function(bus) { return bus.key || ''; });
-        var html = rows.map(function(bus, index) {
-          var more = [bus.plate ? '차량 ' + bus.plate : '', bus.load ? '탑승 ' + bus.load : '', bus.lost ? '버스 위치를 확인하지 못했어요' : bus.stale ? '마지막 확인 위치' : ''].filter(Boolean).join(' · ');
-          var tag = bus.key ? 'button' : 'div';
-          return '<' + tag + (bus.key ? ' type="button" data-line-bus="' + index + '"' : '') + ' class="route-line-bus-row' + (bus.current ? ' is-current" aria-current="true"' : '"') + '>' +
-            '<span class="route-line-bus-mark" aria-hidden="true">' + ROUTE_LINE_BUS_SVG + '</span>' +
-            '<span class="route-line-bus-main"><b>' + escapeHtml(bus.departureTime ? bus.departureTime + ' 출발' : '버스') + '</b>' +
-            (more ? '<span>' + escapeHtml(more) + '</span>' : '') + (other && bus.current ? '<span>' + escapeHtml(other) + '</span>' : '') + '</span>' +
-            (bus.seats ? '<span class="route-line-bus-seats">잔여 <b>' + escapeHtml(bus.seats) + '</b></span>' : '') + '</' + tag + '>';
-        }).join('');
-        if (box.innerHTML !== html) box.innerHTML = html;
-        box.hidden = !html || !routeLine.busesOpen;
-        return rows.length;
+        var date = today || String((infoOf(chosen) || {}).service_date || '');
+        var weekday = date ? new Date(date + 'T00:00:00Z').getUTCDay() : 0, bits = weekday >= 1 && weekday <= 5 ? 1 << (weekday - 1) : 0;
+        // Today's dispatch says nothing of another day, except where today has no timetable of its own (its note says so).
+        var dispatch = currentRouteDispatch(option);
+        if (dispatch && !today && dispatch.note !== 'today_type_missing') dispatch = null;
+        var byTime = {}, runs = [], minutes = routeLineMinutes(option), display = getOptionDisplayDepartureTime(option);
+        function add(time, more) {
+          if (!byTime[time] && routeDispatchAxisMinutes(time) != null) runs.push(byTime[time] = Object.assign({ time: time }, more));
+        }
+        (Array.isArray(option.all_departure_times) ? option.all_departure_times : []).forEach(function(time) { add(String(time || '').trim()); });
+        (dispatch ? dispatch.extra : []).forEach(function(extra) { add(extra.departure_time, { extra: true }); });
+        if (routeLine.bus) add(routeLine.bus.time, { apart: true });
+        if (today) buses.forEach(function(bus) { add(String(bus.departureTime || ''), { apart: true }); });
+        add(chosen);
+        runs.forEach(function(run) {
+          var days = routeStepRunDays(option, run.time), since = today ? routeStepMinutesSince(routeDispatchAxisMinutes(run.time)) : -1;
+          run.chosen = run.time === chosen;
+          run.looked = !!looked && run.time === looked;
+          run.waiting = run.chosen && chosen !== display && !run.extra && !(option.__dispatchExtra && option.__dispatchExtra.time === chosen);
+          run.on = !days || !bits || !!(days & bits);
+          run.info = infoOf(run.time);
+          run.buses = today ? buses.filter(function(bus) { return bus.departureTime === run.time; }) : [];
+          run.gone = run.on && since > 0;
+          run.over = run.gone && since > minutes + 20 && !run.buses.length;
+          run.dispatched = !!dispatch && (run.extra || dispatch.departures.indexOf(run.time) >= 0);
+          // Another day's: not before it is known which day that is.
+          run.ask = !run.info && (run.chosen || (run.on && !run.gone && !run.buses.length && !!date));
+        });
+        runs.sort(function(a, b) { return routeDispatchAxisMinutes(a.time) - routeDispatchAxisMinutes(b.time); });
+        return { runs: runs, chosen: chosen, today: today, date: date, dispatch: dispatch };
+      }
+      // By the seats, as the server tells the kinds apart (vehicle_seats.py).
+      function routeLineBusKind(seats) {
+        return !(seats > 0) || seats > 49 ? '' : seats <= 25 ? '소형' : seats <= 31 ? '우등' : '일반';
+      }
+      // The buses of a departure: those assigned, each with the one on the road that has its number. One on the road under
+      // another number stands in for an assigned one.
+      function routeLineRunBuses(run) {
+        // Without a number that fits, the one company all of the departure's buses are of.
+        var names = (run.info && run.info.assignments || []).map(function(row) { return String(row.operator_name || '').trim(); });
+        var company = names.every(function(name) { return name === names[0]; }) ? names[0] : '';
+        var left = run.buses.slice(), lines = (Array.isArray(run.info && run.info.assignments) ? run.info.assignments : []).map(function(row) {
+          var number = String(row.vehicle_number || '').trim(), end = number.replace(/\D/g, '').slice(-4), at = -1;
+          left.forEach(function(bus, index) { if (at < 0 && bus.plate && bus.plate === end) at = index; });
+          return { off: String(row.status_tone || '') === 'danger', kind: String(row.bus_class_label || '').trim(), seats: Number(row.seat_count) || 0,
+            owner: [String(row.operator_name || '').trim(), number], bus: at < 0 ? null : left.splice(at, 1)[0] };
+        });
+        left.forEach(function(bus) {
+          var line = lines.filter(function(one) { return !one.off && !one.bus; })[0];
+          if (!line) lines.push(line = { off: false, kind: '', seats: 0, owner: [company, bus.plate ? '차량 ' + bus.plate : ''] });
+          else if (bus.plate) line.owner = [line.owner[0], '차량 ' + bus.plate];
+          line.bus = bus;
+          line.kind = routeLineBusKind(bus.capacity) || line.kind;
+          line.seats = bus.capacity || line.seats;
+        });
+        return lines;
+      }
+      function buildRouteLineRunHtml(option, run, list) {
+        var lines = routeLineRunBuses(run), going = lines.filter(function(line) { return !line.off; }), bus = routeStepRunBuses(run.info);
+        var state = String(run.info && run.info.state || ''), date = String(run.info && run.info.service_date || '');
+        var kinds = ROUTE_STEP_KINDS.filter(function(kind) { return (going.length ? going : lines).some(function(line) { return line.kind === kind; }); });
+        var count = going.length, days = runDaysOfOptionTime(option, run.time), mark = '', tone = '';
+        if (run.waiting) mark = '<span class="route-departure-pending-spinner" role="img" aria-label="다시 계산 중"></span>';
+        else if (bus.off) { mark = bus.going ? bus.off + '대 결행' : '결행'; tone = 'off'; }
+        else if (run.buses.length) {
+          var left = routeStepRunLeft(run.buses, run.time, bus.going);
+          mark = ROUTE_LINE_BUS_SVG + '<span>운행 중' + (left == null ? '' : left > 0 ? ' · <span role="img" aria-label="잔여 ' + left + '석">' + left + '석</span>' : ' · 만석') + '</span>';
+          tone = 'go';
+        } else if (run.over) { mark = '운행 종료'; tone = 'muted'; }
+        else if (state === 'loading') { mark = '확인 중'; tone = 'muted'; }
+        else if (bus.going) mark = '배차 확정';
+        else if (run.dispatched) mark = list.today ? '배차 확정' : '오늘 배차 확정';
+        else if (ROUTE_STEP_NO_BUS.test(state)) { mark = state === 'not_assigned' && !run.gone ? '배차 전' : '배차 미확인'; tone = 'muted'; }
+        // The days first, then the buses: their number is the last thing said.
+        var tags = (days ? '<span class="route-line-dep-when">' + escapeHtml(days) + '</span>' : '') +
+          (run.extra ? '<span class="route-line-dep-when is-extra">오늘만 추가</span>' : '') +
+          (date && list.date && date !== list.date ? '<span>' + escapeHtml(formatVehicleServiceDate(date)) + '</span>' : '') +
+          kinds.map(routeStepKindHtml).join('') + (count > 1 ? '<span class="step-run-count">' + count + '대</span>' : '');
+        return '<div class="route-line-dep' + (run.chosen ? ' is-chosen' : '') + (run.looked ? ' is-looked' : '') + (run.over ? ' is-over' : '') + '"' + (run.ask ? ' data-line-ask="' + escapeAttr(run.time) + '"' : '') + '>' +
+          '<button type="button" class="route-line-dep-head" data-line-time="' + escapeAttr(run.time) + '"' + (run.chosen ? ' aria-current="true"' : '') + '>' +
+            '<span class="route-line-dep-time">' + escapeHtml(run.time) + '</span><span class="route-line-dep-tags">' + tags + '</span>' +
+            '<span class="route-line-dep-state' + (tone ? ' is-' + tone : '') + '">' + mark + '</span></button>' +
+          (run.chosen || run.looked ? buildRouteLineRunInfoHtml(option, run, list, lines) : '') + '</div>';
+      }
+      // Whose buses they are, one a line: the company, the number and all its seats; of several each one's kind too, and
+      // on the road its own seats left.
+      function buildRouteLineRunInfoHtml(option, run, list, lines) {
+        var info = run.info || {}, state = String(info.state || '');
+        var html = lines.map(function(line) {
+          var end = lines.length < 2 ? '' : line.off ? '<span class="is-off">결행</span>' : line.bus && line.bus.seats ? '<span class="is-go">' + escapeHtml(line.bus.seats) + '</span>' : '';
+          var text = line.owner.concat(line.seats > 0 ? '총\u00a0' + line.seats + '석' : '').filter(Boolean).join(' · ') || '차량 정보';
+          return '<div' + (lines.length > 1 && line.bus && line.bus.current && routeLine.bus && routeLine.bus.vehicleId ? ' class="is-current"' : '') + '>' +
+            (lines.length > 1 && line.kind ? routeStepKindHtml(line.kind) : '') + '<span>' + escapeHtml(text) + '</span>' + end + '</div>';
+        });
+        function note(text, more) { html.push('<div class="is-note"><span>' + escapeHtml(text) + '</span>' + (more || '') + '</div>'); }
+        if (!lines.length) {
+          var known = Array.isArray(info.static_companies) && info.static_companies.length ? info.static_companies : [option.operator];
+          var company = known.length === 1 && String(known[0] || '').indexOf(',') < 0 ? String(known[0] || '').trim() : '';
+          if (state === 'loading') html.push('<div class="route-line-dep-loading">운행 정보 확인중</div>');
+          else if (state === 'app_only') note((company ? company + ' · ' : '배차 정보는 ') + appOnlyLabel(), appOnlyActionHtml());
+          else if (state === 'not_assigned' && !run.gone) note((company ? company + ' · ' : '') + '배차가 아직 나오지 않았어요');
+          else if (ROUTE_STEP_NO_BUS.test(state)) note((company ? company + ' · ' : '') + '배차 정보를 확인하지 못했어요');
+          else if (company) note(company);
+        }
+        if (run.looked && routeLine.bus && !run.buses.length) note('버스 위치를 확인하지 못했어요');
+        else if (run.buses.length && run.buses.every(function(bus) { return bus.stale; })) note('버스는 마지막으로 확인한 위치예요');
+        if (run.extra) note('오늘만 추가된 편이라 정류장 시각은 추정치예요');
+        // The times of the stops below stay the trip's.
+        if (!run.chosen) note('정류장 시각은 ' + list.chosen + ' 출발 기준');
+        return html.length ? '<div class="route-line-dep-info">' + html.join('') + '</div>' : '';
+      }
+      function syncRouteLineTimes(option, list) {
+        var box = routeLineEl.querySelector('.route-line-times'), open = routeLine.timesOpen, runs = list.runs;
+        if (!box) return;
+        var count = runs.filter(function(run) { return !run.apart; }).length, title = '<span>출발 시간<span class="route-line-times-count">' + count + '회</span></span>';
+        var shown = runs.filter(function(run) { return open || run.chosen || run.looked; });
+        var html = (runs.length < 2 ? '<div class="route-line-times-btn">' + title + '</div>' :
+            '<button type="button" class="route-line-times-btn" data-line-times="1" aria-expanded="' + !!open + '">' + title + '<span class="route-trip-chevron" aria-hidden="true"></span></button>') +
+          shown.map(function(run) { return buildRouteLineRunHtml(option, run, list); }).join('');
+        if (open) {
+          var marked = runs.filter(function(run) { return run.dispatched; }).length;
+          html += [list.dispatch ? buildRouteDispatchNoteHtml(list.dispatch, option, marked) : '', escapeHtml(option.notes || '')].filter(Boolean)
+            .map(function(text) { return '<div class="route-line-times-note">' + text + '</div>'; }).join('');
+        }
+        if (box.__html === html) return;
+        box.__html = html;
+        box.innerHTML = html;
+        watchRouteLineRuns(box);
+      }
+      // The source is called once for each departure asked for: of the open list those still to leave, and only once they
+      // have been in sight for a moment. The buses on the road say their kind themselves.
+      var ROUTE_LINE_LOOK_MS = 400;
+      var routeLineLook = { observer: null, seen: new Set(), timer: 0 };
+      function watchRouteLineRuns(box) {
+        var rows = routeLine.timesOpen && routeStepRunLimit() > 1 ? box.querySelectorAll('[data-line-ask]') : [];
+        if (routeLineLook.observer) routeLineLook.observer.disconnect();
+        routeLineLook.seen.clear();
+        if (!rows.length || typeof window.IntersectionObserver !== 'function') return;
+        routeLineLook.observer = routeLineLook.observer || new window.IntersectionObserver(function(entries) {
+          entries.forEach(function(entry) {
+            routeLineLook.seen[entry.isIntersecting ? 'add' : 'delete'](entry.target.getAttribute('data-line-ask'));
+          });
+          window.clearTimeout(routeLineLook.timer);
+          routeLineLook.timer = window.setTimeout(function() {
+            var option = routeLine.view === 'line' && routeLine.timesOpen ? routeLineOption() : null;
+            if (option && routeLineLook.seen.size) askRouteLineRuns(option, Array.from(routeLineLook.seen));
+          }, ROUTE_LINE_LOOK_MS);
+        });
+        rows.forEach(function(row) { routeLineLook.observer.observe(row); });
+      }
+      // today: they are today's for certain (the server takes one that left over half an hour ago for the next day's).
+      function askRouteLineRuns(option, times, today) {
+        var day = String(option.day_type || selectedDayType || 'weekday').trim(), list = today ? null : routeLineRuns(option);
+        var targets = times.map(function(time) {
+          if (today) routeStepRunState(option).todays[time] = true;
+          var minutes = routeDispatchAxisMinutes(time), key = minutes == null ? '' : vehicleAssignmentRequestKey(option.route_id, day, time);
+          if (!key || vehicleAssignmentCache.has(key)) return null;
+          var own = !list || list.today ? (routeStepMinutesSince(minutes) > 30 ? getTodayKstDateText() : '') : time === list.chosen ? '' : list.date;
+          return { route_id: Number(option.route_id), day_type: day, departure_time: time, service_date: own, key: key, parent: option,
+            apply: function() { drawRouteStepRuns(option); }, live: function() { return !!routeLine.view; } };
+        }).filter(Boolean);
+        if (targets.length) requestVehicleAssignmentTargets(targets);
+      }
+      function chooseRouteLineTime(time) {
+        var option = routeLineOption(), card = routeLineCard();
+        if (!option || !card) return;
+        var list = routeLineRuns(option), run = list.runs.filter(function(one) { return one.time === time; })[0];
+        if (!run) return;
+        // The departures of a shuttle in a trip with a change are only looked at: the search chose them to meet.
+        var own = routeLine.leg >= 0 ? null : Array.prototype.filter.call(card.querySelectorAll('.route-detail-panel .time-item, .route-detail-panel .time-item-extra'), function(node) {
+          return String(node.getAttribute('data-dispatch-extra') || node.getAttribute('data-time') || node.textContent).trim() === time;
+        })[0];
+        // Another one of a shared route needs a new search, which its own row offers.
+        var closed = !!own && !run.extra && !canSelectRouteDeparture(option, time);
+        if (!closed) askRouteLineRuns(option, [time], !!list.today && run.on);
+        // On the road: the map goes to it too.
+        if (run.buses.length && !closed && !routeLine.modal && liveVehicleController.tapBus(run.buses[0].key)) return;
+        routeLine.bus = null;
+        routeLine.look = own || run.chosen || routeLine.look === time ? '' : time;
+        if (own && !run.chosen) own.click();
+        syncRouteLineRunning();
       }
       function onRouteLineClick(e) {
         var target = e.target && e.target.closest ? e.target : null;
         if (!target || !routeLine.view) return;
-        var times = target.closest('[data-line-times]'), time = target.closest('.time-item, .time-item-extra');
+        var times = target.closest('[data-line-times]'), time = target.closest('[data-line-time]');
         var earlier = target.closest('[data-line-earlier]'), stop = target.closest('[data-line-stop]');
-        var buses = target.closest('[data-line-buses]'), bus = target.closest('[data-line-bus]');
-        if (buses) {
-          routeLine.busesOpen = !routeLine.busesOpen;
-          syncRouteLineRunning();
-          // Under a sheet at the bottom the list would open out of sight.
-          if (routeLine.busesOpen && resultsPanel.classList.contains('sheet-peek')) {
-            setSheetState('sheet-half');
-            startRouteTripFollow();
-          }
-        } else if (bus) {
-          liveVehicleController.tapBus(routeLine.busKeys[Number(bus.getAttribute('data-line-bus'))]);
-        } else if (times) {
+        if (times) {
           routeLine.timesOpen = !routeLine.timesOpen;
-          times.setAttribute('aria-expanded', String(routeLine.timesOpen));
-          var box = routeLineEl.querySelector('.route-line-times');
-          if (box) box.hidden = !routeLine.timesOpen;
+          syncRouteLineRunning();
+          if (routeLine.timesOpen) revealRouteLineRun();
         } else if (time) {
-          // The departures of a shuttle in a trip with a change are only shown: the search chose them to meet.
-          if (routeLine.leg >= 0) return;
-          var card = routeLineCard();
-          var index = Array.prototype.indexOf.call(routeLineEl.querySelectorAll('.time-item, .time-item-extra'), time);
-          var own = card ? card.querySelectorAll('.route-detail-panel .time-item, .route-detail-panel .time-item-extra')[index] : null;
-          routeLine.bus = null;
-          if (own) own.click();
+          chooseRouteLineTime(time.getAttribute('data-line-time'));
         } else if (earlier) openRouteLineEarlier(earlier);
-        else if (stop) openRouteLineStop(Number(stop.getAttribute('data-line-stop')));
+        else if (stop && !routeLine.modal) openRouteLineStop(Number(stop.getAttribute('data-line-stop')));
+      }
+
+      // ── Step 1's 노선정보: the route's page in a sheet over the list ──
+      // The same page as step 2's (its days, first and last departure, buses running, departures and stops), without
+      // the map: a stop is not opened on its own there. Its route becomes the chosen one, as a tap on its card makes
+      // it, so that the departures, the stops' times and the buses are its own; another departure chosen in it is the
+      // card's too. X, a tap beside it, Back or a pull down closes it, the list where it was.
+      var routeLineSheetState = { timer: 0, observer: null, raf: 0, from: null, drag: null };
+      function openRouteLineSheet(card, option, leg, placeName, isDepart) {
+        if (routeSteps.step !== 'list' || !routeLineSheet || !routeLineEl || !card || !option) return false;
+        finishRouteLineSheet();
+        disableArrivalByFirstCardAutoActivationForManualCard(card);
+        trackRouteResultAction(option, 'detail_open');
+        if (!card.classList.contains('selected')) activateRouteCardOptionView(card, option, placeName, isDepart);
+        routeLine.modal = option;
+        routeLine.view = 'line';
+        routeLine.leg = leg >= 0 ? leg : -1;
+        routeLine.stop = -1;
+        routeLine.timesOpen = routeLine.earlierOpen = false;
+        routeLine.minutes = 0;
+        routeLine.bus = null;
+        routeLine.look = '';
+        routeLine.html = '';
+        routeLineSheetBody.appendChild(routeLineEl);
+        routeLineEl.hidden = false;
+        routeLineSheet.hidden = routeLineSheetDim.hidden = false;
+        if (isShuttleTransferOption(option)) hydrateShuttleTransferTimetable(card, option, placeName, isDepart);
+        else hydrateRouteDetailPanel(card, option, placeName, isDepart, null, false);
+        syncRouteLine();
+        routeLineSheetBody.scrollTop = 0;
+        // What comes in later (the stops' times, the departures of the day, another departure) comes to the card first.
+        if (typeof MutationObserver === 'function') {
+          routeLineSheetState.observer = new MutationObserver(function() {
+            cancelAnimationFrame(routeLineSheetState.raf);
+            routeLineSheetState.raf = requestAnimationFrame(function() {
+              if (!routeLine.modal) return;
+              if (routeLineCard()) syncRouteLine();
+              else closeRouteLineSheet();   // the results are other ones now
+            });
+          });
+          routeLineSheetState.observer.observe(routeOptionsWrap, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+        }
+        routeLineSheetState.from = document.activeElement;
+        void routeLineSheet.offsetHeight;
+        routeLineSheet.classList.add('is-open');
+        routeLineSheetDim.classList.add('is-open');
+        try { routeLineSheet.focus({ preventScroll: true }); } catch (e) {}
+        return true;
+      }
+      function closeRouteLineSheet() {
+        if (!routeLine.modal) return false;
+        // The page is over at once; what it says stays on the sheet until that is down.
+        routeLine.modal = null;
+        routeLine.view = '';
+        stopRouteLineSheet();
+        routeLineSheet.style.transform = routeLineSheetDim.style.opacity = '';
+        routeLineSheet.classList.remove('is-open', 'is-dragging');
+        routeLineSheetDim.classList.remove('is-open');
+        clearTimeout(routeLineSheetState.timer);
+        routeLineSheetState.timer = setTimeout(finishRouteLineSheet, 280);
+        var from = routeLineSheetState.from;
+        if (from && from.isConnected && typeof from.focus === 'function') { try { from.focus({ preventScroll: true }); } catch (e) {} }
+        return true;
+      }
+      function stopRouteLineSheet() {
+        if (routeLineSheetState.observer) routeLineSheetState.observer.disconnect();
+        routeLineSheetState.observer = null;
+        routeLineSheetState.drag = null;
+        cancelAnimationFrame(routeLineSheetState.raf);
+      }
+      // Down (or not wanted any more): the page's element goes back to the panel it has in step 2.
+      function finishRouteLineSheet() {
+        if (!routeLineSheet || routeLineSheet.hidden) return;
+        clearTimeout(routeLineSheetState.timer);
+        stopRouteLineSheet();
+        resetRouteLine();
+        routeLineSheet.hidden = routeLineSheetDim.hidden = true;
+        routeLineSheet.classList.remove('is-open', 'is-dragging');
+        routeLineSheetDim.classList.remove('is-open');
+        routeLineSheet.style.transform = routeLineSheetDim.style.opacity = '';
+        routeLineSheetHead.innerHTML = '';
+        routeLineEl.hidden = true;
+        var listWrap = routeStepsListWrap();
+        if (listWrap) listWrap.appendChild(routeLineEl);
+      }
+      // Pulled down by its top, the sheet follows the finger and closes past a third of the way, or with a flick.
+      function dragRouteLineSheet(type, y) {
+        var drag = routeLineSheetState.drag;
+        if (type === 'start') { routeLineSheetState.drag = routeLine.modal ? { y: y, at: Date.now(), by: 0 } : null; return; }
+        if (!drag || !routeLine.modal) return;
+        if (type === 'move') {
+          drag.by = Math.max(0, y - drag.y);
+          if (drag.by < 5 && !drag.on) return;
+          drag.on = true;
+          routeLineSheet.classList.add('is-dragging');
+          routeLineSheet.style.transform = 'translateY(' + drag.by + 'px)';
+          routeLineSheetDim.style.opacity = String(Math.max(0, 1 - drag.by / routeLineSheet.offsetHeight));
+          return;
+        }
+        routeLineSheetState.drag = null;
+        if (!drag.on) return;
+        if (drag.by > routeLineSheet.offsetHeight / 3 || (drag.by > 30 && drag.by / Math.max(1, Date.now() - drag.at) > 0.5)) { closeRouteLineSheet(); return; }
+        routeLineSheet.classList.remove('is-dragging');
+        routeLineSheet.style.transform = routeLineSheetDim.style.opacity = '';
       }
 
       // The sheet's three heights. At the bottom only its top bar (the handle, what moves the sheet) shows over
@@ -49689,6 +50481,7 @@
       var routeStepsWindowSize = '';
       function onRouteStepsViewport() {
         syncRouteStepsMode();
+        openSharedRouteTrip();
         if (routeSteps.step === 'list') syncRouteStepsTop();
         // Only a window that changed size moves the map (a resize event can come with none).
         var size = window.innerWidth + 'x' + window.innerHeight;
@@ -49723,6 +50516,16 @@
         });
       }
       if (routeLineCloseBtn) routeLineCloseBtn.addEventListener('click', closeRouteLine);
+      if (routeLineSheet) {
+        document.getElementById('routeLineSheetClose').addEventListener('click', closeRouteLineSheet);
+        routeLineSheetDim.addEventListener('click', closeRouteLineSheet);
+        routeLineSheetHead.addEventListener('click', onRouteLineClick);
+        routeLineSheet.addEventListener('keydown', function(e) { if (e.key === 'Escape') closeRouteLineSheet(); });
+        var routeLineSheetTop = document.getElementById('routeLineSheetTop');
+        routeLineSheetTop.addEventListener('touchstart', function(e) { if (e.touches.length === 1) dragRouteLineSheet('start', e.touches[0].clientY); }, { passive: true });
+        routeLineSheetTop.addEventListener('touchmove', function(e) { dragRouteLineSheet('move', e.touches[0].clientY); }, { passive: true });
+        ['touchend', 'touchcancel'].forEach(function(type) { routeLineSheetTop.addEventListener(type, function() { dragRouteLineSheet('end'); }, { passive: true }); });
+      }
       if (routeLineBar) {
         document.getElementById('routeLineBarBack').addEventListener('click', function() { leaveRouteStepMap(); });
         document.getElementById('routeLineBarClose').addEventListener('click', closeRouteLine);
@@ -49733,6 +50536,12 @@
           routeTripFollow.held = false;
           scheduleRouteTripFit(0);
         });
+      }
+      // The same report as the button on the map of the home screen, and only where that one is.
+      var routeTripReportBtn = document.getElementById('routeTripReportBtn');
+      if (routeTripReportBtn) {
+        routeTripReportBtn.hidden = !isReportCapableClient();
+        routeTripReportBtn.addEventListener('click', openArrivalReportModal);
       }
       if (routeTripLocateBtn) {
         routeTripLocateBtn.addEventListener('click', function() {
@@ -49780,7 +50589,7 @@
         new ResizeObserver(function() { if (routeSteps.step === 'list') syncRouteStepsTop(); }).observe(headerEl);
       }
       window.addEventListener('resize', onRouteStepsViewport);
-      window.addEventListener('sg:flags', function() { setTimeout(syncRouteStepsMode, 0); });
+      window.addEventListener('sg:flags', function() { setTimeout(function() { syncRouteStepsMode(); openSharedRouteTrip(); }, 0); });
       window.addEventListener('sg:flags', function() { setTimeout(updatePinScale, 0); });
 
       // ── Phone place results (switch: mobile_place_results) ──
@@ -51121,6 +51930,7 @@
           ['settingsModalCloseBtn', 'settingsModalBackdrop'],
           [null, 'sitePickerBackdrop'], [null, 'timePickerBackdrop'],
           [null, 'endpointPickerBackdrop'], [null, 'accountMenuBackdrop'], [null, 'locationPermissionBackdrop'],
+          ['routeLineSheetClose', 'routeLineSheetDim'],
           ['routeHeaderBackBtn'], ['btnBackFromRoutes']
         ];
         function closeTopLayer() {
@@ -51157,7 +51967,7 @@
           var depth = (routeView || !isPlaceSearchResultsState()) ? 1 + (places.length > 0 ? 1 : 0) : 1;
           // The phone's place results: a place shown alone is one more layer over the list.
           return depth + returns + (activeTransitPickerState ? 1 : 0) + (placeSheet.free && selectedPlaceIndex >= 0 ? 1 : 0) +
-            (routeSteps.step === 'map' ? 1 : 0) + (routeLine.view === 'stop' ? 2 : (routeLine.view ? 1 : 0));
+            (routeSteps.step === 'map' ? (sharedRouteState.active ? 0 : 1) + (routeLine.view === 'stop' ? 2 : (routeLine.view ? 1 : 0)) : 0);
         }
         // #97: the stops on the map are one layer, an open stop bubble one more.
         function mapStopsDepth() {
@@ -51206,9 +52016,21 @@
         var legacy = window.shuttleGoBack;
         function handleBack() {
           if (mobileSearchScreen.open) { closeMobileSearchScreen(); return true; }
+          // The route's page over the list, or first the report opened from one of its stops.
+          if (routeLine.modal && !routingEnabled()) {
+            if (reportDataModal && reportDataModal.classList.contains('show')) closeReportDataModal();
+            else closeRouteLineSheet();
+            return true;
+          }
           // The phone's route on the map goes back to the list of routes, as its '<' does. With the routing
           // switch on, the layers do it in their order, so a report or a picker open over the map closes first.
-          if (routeSteps.step === 'map' && !routingEnabled()) { leaveRouteStepMap(); return true; }
+          // Without it, the arrival report opened over the map does so here.
+          if (routeSteps.step === 'map' && !routingEnabled()) {
+            var report = ['arrivalReportConfirm', 'arrivalReportSchedule', 'arrivalReport'].filter(function(id) { return document.getElementById(id + 'Backdrop').classList.contains('show'); })[0];
+            if (report) document.getElementById(report + 'CloseBtn').click();
+            else leaveRouteStepMap();
+            return true;
+          }
           if (previous && typeof previous.handleBack === 'function') return previous.handleBack.apply(previous, arguments) === true;
           return typeof legacy === 'function' && legacy.apply(window, arguments) === true;
         }
@@ -55873,7 +56695,7 @@
           onSelectDeparture: function(selection) {
             return openRouteLineFromBus(selection) || selectRouteDepartureFromVehicle(selection);
           },
-          onRunning: syncRouteLineRunning,
+          onRunning: function() { syncRouteLineRunning(); syncRouteStepSeats(); },
           // The phone's route results in two steps show the buses as the round icon of the trip's bar.
           markerStyle: function() { return routeSteps.step ? 'bus' : ''; },
           busIcon: ROUTE_LINE_BUS_SVG,

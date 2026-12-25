@@ -47,8 +47,8 @@ button.live-vehicle-choice { cursor: pointer; }
 .route-departure-notice { position: fixed; z-index: 100000; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 10px 14px; border-radius: 6px; background: #17212ef5; color: #fff; font-family: var(--shuttle-font-sans); font-size: 14px; }
 
 .route-live-eta[hidden] { display: none; }
-/* The buses as round icons (options.markerStyle 'bus'): the icon stands on the bus's place, when it left above it,
-   the seats left below it. From which zoom on the two show is the page's (index.html, #map[data-bus-zoom]). */
+/* The buses as round icons (options.markerStyle 'bus'): the icon stands on the bus's place, the seats left above it,
+   when it left below it. From which zoom on the two show is the page's (index.html, #map[data-bus-zoom]). */
 .live-vehicle-marker.is-bus { width: 0; height: 0; transform: none; transition: transform .22s ease-out; }
 .live-bus { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; outline: none; -webkit-tap-highlight-color: transparent; }
 .live-bus.is-actionable { cursor: pointer; }
@@ -60,8 +60,8 @@ button.live-vehicle-choice { cursor: pointer; }
 .live-bus.is-actionable:active .live-bus-icon { transform: scale(.94); }
 .live-bus.is-stale .live-bus-icon { opacity: .62; }
 .live-bus-seats, .live-bus-time { position: absolute; left: 50%; box-sizing: border-box; height: 19px; padding: 0 6px; transform: translateX(-50%); border: 1px solid rgba(20, 40, 160, .28); border-radius: 10px; color: #111827; background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, .2); font-size: 12px; font-weight: 800; line-height: 17px; letter-spacing: -.01em; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.live-bus-time { bottom: calc(100% + 2px); color: #1428a0; }
-.live-bus-seats { top: calc(100% + 2px); }
+.live-bus-seats { bottom: calc(100% + 2px); }
+.live-bus-time { top: calc(100% + 2px); color: #1428a0; }
 .live-bus.is-selected .live-bus-time { border-color: #1428a0; color: #fff; background: #1428a0; }
 .live-bus-seats:empty, .live-bus-time:empty, .live-bus-count:empty { display: none; }
-.live-bus-count { position: absolute; right: -8px; top: -1px; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 4px; border: 1.5px solid #fff; border-radius: 9px; color: #fff; background: #1428a0; font-size: 11px; font-weight: 800; line-height: 15px; text-align: center; }
+.live-bus-count { position: absolute; right: -6px; top: -5px; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 4px; border: 1.5px solid #fff; border-radius: 9px; color: #fff; background: #1428a0; font-size: 11px; font-weight: 800; line-height: 15px; text-align: center; }

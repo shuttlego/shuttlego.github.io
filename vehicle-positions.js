@@ -1015,7 +1015,7 @@
         return vehicle.owners.some(function(owner) { return routeId == null || Number(owner.target.context.route_id) === Number(routeId); });
       }).map(function(vehicle) {
         return {key:vehicle.markerKey,departureTime:vehicle.departure_time,plate:vehicle.plate_suffix || '',current:current(vehicle),stale:!!vehicle.display_stale,
-          load:loadText(vehicle.occupancy),seats:seatsText(vehicle.occupancy),lat:Number(vehicle.lat),lon:Number(vehicle.lon)};
+          capacity:busCapacity(vehicle.occupancy),seats:seatsText(vehicle.occupancy),lat:Number(vehicle.lat),lon:Number(vehicle.lon)};
       });
     }
     // A tap on this bus in the page's own list: as one on the map, with listed: true.
@@ -1023,6 +1023,32 @@
       var vehicle = derivePresentation(timeSample()).vehicles.find(function(one) { return one.markerKey === key; });
       if (vehicle) selectVehicle(vehicle,true);
       return !!vehicle;
+    }
+    // One look at a route's buses, without following them (a card of the phone's list): the stored positions when they
+    // say the seats, otherwise one call by this app. Resolves to buses as buses() gives them, or null.
+    function look(context) {
+      function seen(position) {
+        return ((position && position.vehicles) || []).map(function(vehicle) {
+          return {departureTime:vehicle.departure_time,seats:seatsText(vehicle.occupancy)};
+        });
+      }
+      return configPromise.then(function(data) {
+        if (!data || !data.enabled || document.hidden || suspended) return null;
+        var bytes = new Uint8Array(16); global.crypto.getRandomValues(bytes);
+        var viewId = Array.from(bytes, function(b) { return b.toString(16).padStart(2,'0'); }).join('');
+        return gpsFetch(options.apiBase + '/api/vehicle-positions/watch', {method:'POST',credentials:'include',headers:jsonHeaders(''),
+          body:JSON.stringify(withCrowdSession(Object.assign({}, context, {view_id:viewId,include_initial_position:true,look:true})))
+        }).then(function(r) { return r.ok ? r.json() : null; }).then(function(watch) {
+          if (!watch || !watch.enabled) return null;
+          var agent = crowdAgent(), first = seen(watch.initial_position);
+          var known = first.some(function(bus) { return bus.seats; }) || !watch.device_poll || !agent || !agent.lookRoute;
+          return (known ? Promise.resolve(first) : agent.lookRoute(watch.device_poll).then(function(done) {
+            return !done ? first : gpsFetch(options.apiBase + '/api/vehicle-positions', {credentials:'include',
+              headers:{'X-Shuttle-Position-Capability':watch.capability}
+            }).then(function(r) { return r.ok ? r.json() : null; }).then(seen);
+          })).finally(function() { closeWatch(watch,'view_change'); });
+        });
+      }).catch(function() { return null; });
     }
     function recordPresentation(frame) {
       if (!config || !config.gps_presentation_diagnostics) return;
@@ -1151,18 +1177,13 @@
       renderPicker(pickerGroup);
     }
     // ── The buses as round icons (options.markerStyle 'bus') ──
-    // The icon stands on the bus's place, when it left above, the seats left below; the page's styles show the two from
-    // a zoom of their own on. Buses all but on top of one another share an icon with their number, which a tap takes
+    // The icon stands on the bus's place, the seats left above, when it left below; the page's styles show the two from
+    // a zoom of their own on. Buses all but on top of one another share an icon with their number alone, which a tap takes
     // apart (options.onBusesTogether). From options.busApartLevel on a closer map would not help: there each has its own
     // icon, set beside the ones it would cover. A new position is not jumped to: the icon drives there (trackBus).
     var BUS_JOIN = 24, BUS_COVER = 36, BUS_GLIDE_MAX_MS = 5000;
     // Where an icon goes that would cover another: the free place nearest to its own, texts and all.
     var BUS_BESIDE = [[0,0],[78,0],[-78,0],[0,80],[0,-80],[78,80],[-78,80],[78,-80],[-78,-80],[156,0],[-156,0]];
-    function loadText(occupancy) {
-      var count = occupancy && Number.isInteger(occupancy.onboard_count) ? occupancy.onboard_count : null;
-      var seats = busCapacity(occupancy);
-      return count == null ? '' : count + (seats == null ? '' : '/' + seats) + '명';
-    }
     function busCapacity(occupancy) {
       return occupancy && Number.isInteger(occupancy.capacity) && occupancy.capacity > 0 ? occupancy.capacity : null;
     }
@@ -1235,8 +1256,8 @@
       button.setAttribute('role','button');
       var icon = node('span','live-bus-icon');
       icon.innerHTML = options.busIcon || '';
-      button.appendChild(node('span','live-bus-time')); button.appendChild(icon);
-      button.appendChild(node('span','live-bus-count')); button.appendChild(node('span','live-bus-seats'));
+      button.appendChild(node('span','live-bus-seats')); button.appendChild(icon);
+      button.appendChild(node('span','live-bus-count')); button.appendChild(node('span','live-bus-time'));
       root.appendChild(button);
       bindMarkerButton(button,function() { if (overlays[key] && overlays[key].actionable) activateGroup(key); });
       root.addEventListener('click',function(event) { event.stopPropagation(); markerInteraction(); });
@@ -1274,7 +1295,7 @@
         var actionable = many ? !!options.onBusesTogether : !!tapFor(lead) || canResumeVehicle(lead);
         var item = overlays[key], root = item ? item.root : newBus(key), button = root.firstChild;
         // Its texts and classes change in place: a finger on the icon keeps the same node under it.
-        setBusText(root,'seats',seats); setBusText(root,'time',time); setBusText(root,'count',many ? String(vehicles.length) : '');
+        setBusText(root,'seats',seats); setBusText(root,'time',many ? '' : time); setBusText(root,'count',many ? String(vehicles.length) : '');
         button.className = 'live-bus' + (selected ? ' is-selected' : '') + (stale ? ' is-stale' : '') + (actionable ? ' is-actionable' : '') + (many ? ' is-many' : '');
         button.setAttribute('aria-label',(time ? time+' ' : '')+'버스'+(many ? ' '+vehicles.length+'대' : (seats ? ', 잔여 '+seats : '')+(stale ? ', 마지막 확인 위치' : ''))+
           (actionable ? many ? ', 지도 확대' : ', 운행 정보 보기' : ''));
@@ -1651,6 +1672,7 @@
     return { select: select, previewDeparture: previewDeparture, stop: function() { stop(false); }, ready: function() { return configPromise; },
       running: running,
       buses: buses,
+      look: look,
       tapBus: tapBus,
       dismissPickerForMapTap: dismissPickerForMapTap,
       diagnostics: function() { return config && config.gps_presentation_diagnostics ? diagnosticHistory.map(function(item) { return Object.assign({},item); }) : []; },
