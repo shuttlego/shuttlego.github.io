@@ -81,6 +81,11 @@
     var markerSizeCache = new Map();
     var picker = null, pickerState = null;
     var positionsVisible = true;
+    // How the buses are drawn: '' = the label with their lines, 'bus' = the page's round icon (options.markerStyle).
+    var paintedStyle = '';
+    var busTracks = {}, busStepTimer = 0, busStepFrame = 0;
+    // The last positions of the routes looked at, for one opened again (quickFirst).
+    var remembered = new Map();
     var toggleButton = options.toggleButton;
     var pendingReads = [], batchScheduled = false;
     var networkHistory = [];
@@ -268,12 +273,14 @@
       if (!positionsVisible) closePicker();
       syncToggle(); renderMap();
     });
-    function positionRead(watch, headers, signal) {
+    function positionRead(watch, headers, signal, direct) {
       if (watch && watch.capability && liveWanted()) {
         var caps = entries.filter(function(entry) { return entry.watch && entry.watch.capability; })
           .map(function(entry) { return entry.watch.capability; });
         if (caps.indexOf(watch.capability) < 0) caps.unshift(watch.capability);
         liveEnsure(caps.slice(0, 3));
+        // What the stream said before the phone's answer is older than what is read now.
+        if (direct) delete live.cache[watch.capability];
         var cached = live.healthy && live.cache[watch.capability];
         if (cached) {
           var response = new Response(JSON.stringify(cached.data), {status:cached.status, headers:{'Content-Type':'application/json'}});
@@ -327,10 +334,23 @@
     // so the server can ask this page for the position.
     if (global.addEventListener) global.addEventListener('sg:device-session', function() {
       entries.forEach(function(entry) { entry.renewAt = 0; });
+      if (quickFirst()) readFirst();
     });
     function crowdPoll(offer) {
       var agent = crowdAgent();
-      if (agent && agent.pollRoute) agent.pollRoute(offer);
+      if (agent && agent.pollRoute) agent.pollRoute(offer, quickFirst() ? readFirst : undefined);
+    }
+    // options.quickFirst: a route just opened shows its buses as soon as this phone's answer is on the server,
+    // instead of at its next poll or the stream's next look.
+    function quickFirst() { return !!(options.quickFirst && options.quickFirst()); }
+    function readFirst() {
+      entries.forEach(function(entry) {
+        if (!entry.watch || entry.data && entry.data.vehicles.length) return;
+        entry.direct = true;
+        if (entry.pending || !(entry.nextPollAt > 0)) return;  // its answer on the way is followed by this one
+        entry.nextPollAt = 0; poll(entry, entry.pollToken);
+      });
+      armPollTimer();
     }
     var timeEpoch = 0, lastTimeSample = null;
     var diagnosticHistory = [];
@@ -361,13 +381,26 @@
           owners.some(function(owner) { return owner.scope !== owners[0].scope || owner.target.option !== owners[0].target.option; })) return null;
       var first = owners[0];
       var selection = {target:first.target,vehicleId:vehicle.vehicle_id,departureTime:vehicle.departure_time,
-        serviceDate:first.serviceDate,routeRevision:first.revision};
+        serviceDate:first.serviceDate,routeRevision:first.revision,lat:vehicle.lat,lon:vehicle.lon};
       return !options.canSelectDeparture || options.canSelectDeparture(selection) ? selection : null;
     }
-    function selectVehicle(vehicle) {
-      var selection=selectionFor(vehicle);
+    // What a tap on a bus hands to the page. As a round icon every bus can be looked at: one whose departure cannot
+    // become the trip's (a trip with a change, a time that is not in the timetable) goes with other: true.
+    function tapFor(vehicle) {
+      var selection = selectionFor(vehicle);
+      if (selection || paintedStyle !== 'bus' || !vehicle.vehicle_id || !options.onSelectDeparture) return selection;
+      var owner = currentOwners(vehicle)[0];
+      return owner ? {target:owner.target,vehicleId:vehicle.vehicle_id,departureTime:vehicle.departure_time,serviceDate:owner.serviceDate,
+        routeRevision:owner.revision,lat:vehicle.lat,lon:vehicle.lon,other:true} : null;
+    }
+    function selectVehicle(vehicle, listed) {
+      var selection=tapFor(vehicle);
       if (canResumeVehicle(vehicle) && !resume()) return;
-      if (selection) { closePicker(); options.onSelectDeparture(selection); }
+      if (!selection) return;
+      if (listed) selection.listed=true;
+      closePicker(); options.onSelectDeparture(selection);
+      // The one looked at turns navy at once.
+      if (paintedStyle==='bus') renderMap();
     }
     function activateGroup(key) {
       var group=overlays[key] && overlays[key].group;
@@ -378,6 +411,8 @@
         group=overlays[key] && overlays[key].group;
         if (!group) return;
       }
+      // Round icons on top of one another: the page takes the map closer, until each stands on its own.
+      if (paintedStyle==='bus') { if (options.onBusesTogether) options.onBusesTogether(group.vehicles.map(function(v) { return busTracks[v.markerKey] ? busTrackAt(busTracks[v.markerKey],activityTime()) : [Number(v.lat),Number(v.lon)]; })); return; }
       if (pickerState && pickerState.key===key) { closePicker(); return; }
       var selectable=group.vehicles.map(selectionFor).find(Boolean);
       if (!selectable) return;
@@ -807,6 +842,7 @@
     function removeMap() {
       Object.keys(overlays).forEach(function(key) { overlays[key].overlay.setMap(null); });
       overlays = {};
+      restBuses();
     }
     function clearEntry(entry, reason) {
       hideReason();
@@ -819,7 +855,27 @@
         entry.watch = null;
       }
     }
+    function rememberPositions() {
+      if (!quickFirst()) return;
+      entries.forEach(function(entry) {
+        var good = entry.lastGood && entry.lastGood.vehicles.length ? entry.lastGood : null;
+        if (!good) return;
+        var key = contextKey(entry.target, true);
+        remembered.delete(key);
+        remembered.set(key, {data:good,at:entry.lastGoodAt,reference:entry.lastGoodReference});
+        if (remembered.size > 12) remembered.delete(remembered.keys().next().value);
+      });
+    }
+    // Their own age goes on: positions too old to show are not shown (derivePresentation).
+    function recallPositions(target) {
+      var kept = quickFirst() ? remembered.get(contextKey(target, true)) : null;
+      var today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul'}).format(new Date());
+      if (!kept || kept.data.live_service_date !== today || (target.context.service_date || today) !== today ||
+          target.context.route_revision && target.context.route_revision !== kept.data.route_revision) return null;
+      return kept;
+    }
     function stop(keepTargets, reason, keepPositions) {
+      rememberPositions();
       generation += 1;
       if (!keepTargets || reason && reason !== 'view_change') closePicker();
       entries.forEach(function(entry) { clearEntry(entry, reason || 'view_change'); });
@@ -951,6 +1007,23 @@
       if (!answered && !vehicles.length) return null;
       return new Set(vehicles.map(function(vehicle) { return vehicle.vehicle_id || vehicle.markerKey; })).size;
     }
+    // The buses the map shows for a route (see running). current: the one in navy.
+    function buses(routeId) {
+      if (!config || !config.enabled) return [];
+      var shown = derivePresentation(timeSample()).vehicles, current = busInFocus();
+      return shown.filter(function(vehicle) {
+        return vehicle.owners.some(function(owner) { return routeId == null || Number(owner.target.context.route_id) === Number(routeId); });
+      }).map(function(vehicle) {
+        return {key:vehicle.markerKey,departureTime:vehicle.departure_time,plate:vehicle.plate_suffix || '',current:current(vehicle),stale:!!vehicle.display_stale,
+          load:loadText(vehicle.occupancy),seats:seatsText(vehicle.occupancy),lat:Number(vehicle.lat),lon:Number(vehicle.lon)};
+      });
+    }
+    // A tap on this bus in the page's own list: as one on the map, with listed: true.
+    function tapBus(key) {
+      var vehicle = derivePresentation(timeSample()).vehicles.find(function(one) { return one.markerKey === key; });
+      if (vehicle) selectVehicle(vehicle,true);
+      return !!vehicle;
+    }
     function recordPresentation(frame) {
       if (!config || !config.gps_presentation_diagnostics) return;
       entries.forEach(function(entry) {
@@ -992,6 +1065,9 @@
         global.kakao.maps.event.addListener(map, 'dragstart', mapGesture);
         mapListenerTarget = map;
       }
+      var style = options.markerStyle ? options.markerStyle() : '';
+      if (style !== paintedStyle) { closePicker(); removeMap(); paintedStyle = style; }
+      if (style === 'bus') { paintBuses(frame, map); return; }
       var groups = [], projection = map.getProjection();
       var updated = {}, now = Date.now();
       var uniqueVehicles=frame.vehicles;
@@ -1073,6 +1149,153 @@
       Object.keys(overlays).forEach(function(key) { if (!updated[key]) overlays[key].overlay.setMap(null); });
       overlays = updated;
       renderPicker(pickerGroup);
+    }
+    // ── The buses as round icons (options.markerStyle 'bus') ──
+    // The icon stands on the bus's place, when it left above, the seats left below; the page's styles show the two from
+    // a zoom of their own on. Buses all but on top of one another share an icon with their number, which a tap takes
+    // apart (options.onBusesTogether). From options.busApartLevel on a closer map would not help: there each has its own
+    // icon, set beside the ones it would cover. A new position is not jumped to: the icon drives there (trackBus).
+    var BUS_JOIN = 24, BUS_COVER = 36, BUS_GLIDE_MAX_MS = 5000;
+    // Where an icon goes that would cover another: the free place nearest to its own, texts and all.
+    var BUS_BESIDE = [[0,0],[78,0],[-78,0],[0,80],[0,-80],[78,80],[-78,80],[78,-80],[-78,-80],[156,0],[-156,0]];
+    function loadText(occupancy) {
+      var count = occupancy && Number.isInteger(occupancy.onboard_count) ? occupancy.onboard_count : null;
+      var seats = busCapacity(occupancy);
+      return count == null ? '' : count + (seats == null ? '' : '/' + seats) + '명';
+    }
+    function busCapacity(occupancy) {
+      return occupancy && Number.isInteger(occupancy.capacity) && occupancy.capacity > 0 ? occupancy.capacity : null;
+    }
+    function seatsText(occupancy) {
+      var seats = busCapacity(occupancy);
+      return seats == null || !Number.isInteger(occupancy.onboard_count) ? '' : Math.max(0,seats-occupancy.onboard_count) + '석';
+    }
+    // The bus in navy: the one whose page is open (options.busInFocus), or those of the trip's departure.
+    function busInFocus() {
+      var focus = options.busInFocus ? options.busInFocus() : null;
+      if (!focus) return function(vehicle) { return !!vehicle.selected_trip; };
+      return function(vehicle) {
+        return vehicle.departure_time === focus.time && (!focus.vehicleId || vehicle.vehicle_id === focus.vehicleId) &&
+          vehicle.owners.some(function(owner) { return Number(owner.target.context.route_id) === focus.routeId; });
+      };
+    }
+    function busMetres(a, b) {
+      var rad = Math.PI/180, x = (b[1]-a[1])*rad*Math.cos((a[0]+b[0])/2*rad), y = (b[0]-a[0])*rad;
+      return Math.sqrt(x*x+y*y)*6371000;
+    }
+    function busTrackAt(track, now) {
+      var part = track.ms > 0 ? Math.min(1,Math.max(0,(now-track.began)/track.ms)) : 1;
+      return [track.from[0]+(track.to[0]-track.from[0])*part,track.from[1]+(track.to[1]-track.from[1])*part];
+    }
+    // Where a bus is drawn now. A new position is reached in about the time since the one before it (a phone reads a
+    // route every 5 or 30 s), in 5 s at most, so the icon keeps moving and is never far behind.
+    function trackBus(vehicle, now) {
+      var to = [Number(vehicle.lat),Number(vehicle.lon)], track = busTracks[vehicle.markerKey];
+      if (!track) track = busTracks[vehicle.markerKey] = {from:to,to:to,began:now,ms:0,fixAt:now};
+      else if (track.to[0] !== to[0] || track.to[1] !== to[1]) {
+        var here = busTrackAt(track,now), far = busMetres(here,to);
+        var still = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        track.ms = still || far < 1 || far > 5000 ? 0 : Math.min(BUS_GLIDE_MAX_MS,Math.max(800,(now-track.fixAt)*0.95));
+        track.from = here; track.to = to; track.began = now; track.fixAt = now;
+      }
+      return busTrackAt(track,now);
+    }
+    function restBuses() {
+      clearTimeout(busStepTimer); global.cancelAnimationFrame(busStepFrame);
+      busStepTimer = busStepFrame = 0; busTracks = {};
+    }
+    // Only as often as the icon moves by half a pixel: from far that is a few times a second at most.
+    function stepBuses() {
+      clearTimeout(busStepTimer); global.cancelAnimationFrame(busStepFrame);
+      var map = options.getMap();
+      if (paintedStyle !== 'bus' || !map) return;
+      var now = activityTime(), wait = Infinity, busy = !!(options.mapZooming && options.mapZooming()), projection = map.getProjection();
+      Object.keys(overlays).forEach(function(key) {
+        var item = overlays[key], track = item.lead && busTracks[item.lead];
+        if (!track || !(track.ms > 0) || item.restedAt === track.began) return;
+        if (busy) { wait = Math.min(wait,120); return; }
+        var at = busTrackAt(track,now);
+        item.overlay.setPosition(new global.kakao.maps.LatLng(at[0],at[1]));
+        if (now-track.began >= track.ms) { item.restedAt = track.began; return; }
+        var a = projection.containerPointFromCoords(new global.kakao.maps.LatLng(track.from[0],track.from[1]));
+        var b = projection.containerPointFromCoords(new global.kakao.maps.LatLng(track.to[0],track.to[1]));
+        var pixels = Math.max(0.01,Math.hypot(a.x-b.x,a.y-b.y));
+        wait = Math.min(wait,Math.max(1,Math.min(track.began+track.ms-now,track.ms*0.5/pixels)));
+      });
+      if (!isFinite(wait)) return;
+      if (wait < 30) busStepFrame = global.requestAnimationFrame(stepBuses);
+      else busStepTimer = setTimeout(stepBuses,Math.min(1000,wait));
+    }
+    function busTimeText(vehicles) {
+      var times = vehicles.map(function(v) { return v.departure_time; }).filter(function(time,index,all) { return time && all.indexOf(time)===index; }).sort();
+      return times.length ? times.slice(0,2).join(' · ') + (times.length > 2 ? ' 외 ' + (times.length-2) : '') + ' 출발' : '';
+    }
+    function newBus(key) {
+      var root = node('div','live-vehicle-marker is-bus'), button = node('div','live-bus');
+      button.setAttribute('role','button');
+      var icon = node('span','live-bus-icon');
+      icon.innerHTML = options.busIcon || '';
+      button.appendChild(node('span','live-bus-time')); button.appendChild(icon);
+      button.appendChild(node('span','live-bus-count')); button.appendChild(node('span','live-bus-seats'));
+      root.appendChild(button);
+      bindMarkerButton(button,function() { if (overlays[key] && overlays[key].actionable) activateGroup(key); });
+      root.addEventListener('click',function(event) { event.stopPropagation(); markerInteraction(); });
+      return root;
+    }
+    function setBusText(root, name, text) {
+      var part = root.querySelector('.live-bus-'+name);
+      if (part.textContent !== text) part.textContent = text;
+      return part;
+    }
+    function paintBuses(frame, map) {
+      var chosen = busInFocus(), apart = options.busApartLevel >= map.getLevel();
+      var now = activityTime(), projection = map.getProjection(), groups = [], updated = {}, tracks = {};
+      // The one in navy leads an icon shared; side by side the order never changes, so none moves under a tap.
+      frame.vehicles.slice().sort(function(a,b) {
+        return (apart ? 0 : Number(chosen(b))-Number(chosen(a))) || String(b.departure_time).localeCompare(String(a.departure_time)) || (a.markerKey < b.markerKey ? -1 : 1);
+      }).forEach(function(vehicle) {
+        var at = trackBus(vehicle,now), point = projection.containerPointFromCoords(new global.kakao.maps.LatLng(at[0],at[1]));
+        tracks[vehicle.markerKey] = busTracks[vehicle.markerKey];
+        var group = apart ? null : groups.find(function(g) { return Math.hypot(g.x-point.x,g.y-point.y) < BUS_JOIN; });
+        if (group) { group.vehicles.push(vehicle); return; }
+        var aside = apart && BUS_BESIDE.find(function(by) {
+          return !groups.some(function(g) { return Math.abs(g.x-point.x-by[0]) < BUS_COVER && Math.abs(g.y-point.y-by[1]) < BUS_COVER; });
+        }) || BUS_BESIDE[0];
+        groups.push({x:point.x+aside[0],y:point.y+aside[1],aside:aside,at:at,lead:vehicle.markerKey,vehicles:[vehicle]});
+      });
+      busTracks = tracks;
+      groups.forEach(function(group) {
+        var lead = group.vehicles[0], vehicles = group.vehicles.slice().sort(function(a,b) { return a.markerKey < b.markerKey ? -1 : 1; });
+        var key = vehicles.map(function(v) { return v.markerKey; }).join('|');
+        group.key = key; group.vehicles = vehicles;
+        var many = vehicles.length > 1, selected = vehicles.some(chosen);
+        var stale = vehicles.every(function(v) { return v.display_stale; });
+        var time = busTimeText(vehicles), seats = many ? '' : seatsText(lead.occupancy);
+        var actionable = many ? !!options.onBusesTogether : !!tapFor(lead) || canResumeVehicle(lead);
+        var item = overlays[key], root = item ? item.root : newBus(key), button = root.firstChild;
+        // Its texts and classes change in place: a finger on the icon keeps the same node under it.
+        setBusText(root,'seats',seats); setBusText(root,'time',time); setBusText(root,'count',many ? String(vehicles.length) : '');
+        button.className = 'live-bus' + (selected ? ' is-selected' : '') + (stale ? ' is-stale' : '') + (actionable ? ' is-actionable' : '') + (many ? ' is-many' : '');
+        button.setAttribute('aria-label',(time ? time+' ' : '')+'버스'+(many ? ' '+vehicles.length+'대' : (seats ? ', 잔여 '+seats : '')+(stale ? ', 마지막 확인 위치' : ''))+
+          (actionable ? many ? ', 지도 확대' : ', 운행 정보 보기' : ''));
+        if (actionable) { button.tabIndex = 0; button.removeAttribute('aria-disabled'); } else { button.removeAttribute('tabindex'); button.setAttribute('aria-disabled','true'); }
+        root.style.transform = group.aside[0] || group.aside[1] ? 'translate('+group.aside[0]+'px,'+group.aside[1]+'px)' : '';
+        var position = new global.kakao.maps.LatLng(group.at[0],group.at[1]);
+        if (item) { if (item.map !== map) item.overlay.setMap(map); item.overlay.setPosition(position); }
+        else {
+          item = {root:root,overlay:new global.kakao.maps.CustomOverlay({content:root,position:position,clickable:false,xAnchor:0,yAnchor:0,zIndex:options.zIndex})};
+          item.overlay.setMap(map);
+        }
+        item.overlay.setZIndex(options.zIndex + (selected ? 1 : 0));
+        item.map = map; item.group = group; item.lead = group.lead; item.actionable = actionable;
+        vehicles.forEach(function(vehicle) {
+          if (vehicle.selected_trip) vehicle.owners.forEach(function(owner) { owner.entry.hasDisplayedPosition = true; });
+        });
+        updated[key] = item;
+      });
+      Object.keys(overlays).forEach(function(key) { if (!updated[key]) overlays[key].overlay.setMap(null); });
+      overlays = updated;
+      stepBuses();
     }
     function entryState(entry) {
       return entry.errorState || (entry.data && entry.data.state) || 'loading';
@@ -1316,7 +1539,9 @@
         var headers = { 'X-Shuttle-Position-Capability': watch.capability };
         if (entry.etag) headers['If-None-Match'] = entry.etag;
         getBegin=timeSample();
-        return positionRead(watch, headers, signal).then(function(r) {
+        var direct = !!entry.direct;
+        entry.direct = false;
+        return positionRead(watch, headers, signal, direct).then(function(r) {
           if (!r || token !== generation) return;
           if (r.status === 304) { if (!entry.data) throw new Error('temporary'); entry.watchActiveUntil = Date.now() + 40000; return entry.data; }
           if (!r.ok) { var error = new Error(r.status === 409 ? 'scope_changed' : 'temporary'); error.retryAfter = retryAfter(r); throw error; }
@@ -1369,6 +1594,7 @@
         if (token===generation && entry.abort===abort) {
           entry.pending = false;
           updateCountdownRows();
+          if (entry.direct) readFirst();
         }
       });
     }
@@ -1400,7 +1626,7 @@
       entries = targets.map(function(target,index) {
         var bytes = new Uint8Array(16); global.crypto.getRandomValues(bytes);
         var viewId = Array.from(bytes, function(b) { return b.toString(16).padStart(2,'0'); }).join('');
-        return {target:target,viewId:viewId,handoff:handoffs[index] || null};
+        return {target:target,viewId:viewId,handoff:handoffs[index] || recallPositions(target)};
       });
       // Rebind marker owners and selection immediately, before any asynchronous watch/read.
       renderMap();
@@ -1424,6 +1650,8 @@
     });
     return { select: select, previewDeparture: previewDeparture, stop: function() { stop(false); }, ready: function() { return configPromise; },
       running: running,
+      buses: buses,
+      tapBus: tapBus,
       dismissPickerForMapTap: dismissPickerForMapTap,
       diagnostics: function() { return config && config.gps_presentation_diagnostics ? diagnosticHistory.map(function(item) { return Object.assign({},item); }) : []; },
       networkDiagnostics: function() { return networkHistory.map(function(item) { return Object.assign({},item); }); },

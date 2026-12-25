@@ -10164,6 +10164,34 @@
       .route-line-sub, .route-line-run { padding: 0 18px; font-size: 13.5px; line-height: 1.6; color: #6b7280; }
       .route-line-run { color: #374151; font-variant-numeric: tabular-nums; }
       .route-line-run b { font-weight: 800; color: #111827; }
+      /* "3대 운행 중" folds the list of them under it in and out. */
+      .route-line-running-btn {
+        position: relative; display: inline-flex; align-items: center; gap: 7px; padding: 0; border: 0; background: none;
+        color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
+      }
+      .route-line-running-btn::after { content: ''; position: absolute; inset: -12px -14px -12px -8px; }
+      .route-line-buses { margin: 10px 18px 2px; border: 1px solid #dbe3f8; border-radius: 10px; background: #fff; overflow: hidden; }
+      .route-line-buses[hidden] { display: none; }
+      .route-line-bus-row {
+        display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 54px; padding: 8px 12px;
+        border: 0; background: none; color: #111827; font: inherit; text-align: left; -webkit-tap-highlight-color: transparent;
+      }
+      button.route-line-bus-row { cursor: pointer; }
+      .route-line-bus-row + .route-line-bus-row { border-top: 1px solid #e8edf8; }
+      .route-line-bus-row.is-current { background: #e6ecff; box-shadow: inset 3px 0 0 #1428a0; }
+      /* The icon as it is on the map: navy for the one looked at. */
+      .route-line-bus-mark {
+        flex: 0 0 auto; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 28px; height: 28px;
+        border: 2px solid #1428a0; border-radius: 50%; background: #fff; color: #1428a0;
+      }
+      .route-line-bus-mark svg { display: block; width: 16px; height: 16px; color: inherit; }
+      .route-line-bus-row.is-current .route-line-bus-mark { background: #1428a0; color: #fff; }
+      .route-line-bus-main { flex: 1 1 auto; min-width: 0; font-size: 15px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+      .route-line-bus-main b { font-weight: 700; }
+      .route-line-bus-row.is-current .route-line-bus-main b { font-weight: 800; }
+      .route-line-bus-main span { display: block; font-size: 12.5px; color: #6b7280; }
+      .route-line-bus-seats { flex: 0 0 auto; font-size: 13.5px; color: #4b5563; font-variant-numeric: tabular-nums; }
+      .route-line-bus-seats b { font-size: 15px; font-weight: 800; color: #1428a0; }
       .route-line-times-btn {
         display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 12px; padding: 12px 20px 12px 18px;
         border: 0; border-top: 1px solid #eef0f3; border-bottom: 1px solid #eef0f3; background: #fff; color: #111827;
@@ -10279,6 +10307,11 @@
       .trip-route-bubble-text { max-width: 142px; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
       #map[data-trip-zoom="1"] .trip-route-bubble,
       #map[data-trip-zoom="2"] .trip-route-bubble { opacity: 1; visibility: visible; transition: opacity .18s ease; }
+      /* A bus on the road: from far its icon alone, closer the seats left, closer still when it left (syncRouteTripBuses). */
+      #map .live-bus-seats, #map .live-bus-time { opacity: 0; pointer-events: none; transition: opacity .18s ease; }
+      #map[data-bus-zoom="1"] .live-bus-seats,
+      #map[data-bus-zoom="2"] .live-bus-seats,
+      #map[data-bus-zoom="2"] .live-bus-time { opacity: 1; pointer-events: auto; }
       .shuttle-label-anchor.clickable .trip-route-bubble { pointer-events: auto; cursor: pointer; }
       .shuttle-label-anchor.clickable .trip-route-bubble::after {
         content: ''; flex: 0 0 auto; width: 6px; height: 6px; margin-right: 1px;
@@ -12683,7 +12716,7 @@
     }
   </style>
   <link rel="stylesheet" href="ads.css?v=4" />
-  <link rel="stylesheet" href="vehicle-positions.css?v=12" />
+  <link rel="stylesheet" href="vehicle-positions.css?v=15" />
 </head>
 <body>
   <header class="header">
@@ -13406,7 +13439,7 @@
        scripts had as parser-blocking tags (browsers fetch deferred scripts last). -->
   <script defer fetchpriority="high" src="ads.js?v=5"></script>
   <script defer fetchpriority="high" src="gps-network.js?v=3"></script>
-  <script defer fetchpriority="high" src="vehicle-positions.js?v=34"></script>
+  <script defer fetchpriority="high" src="vehicle-positions.js?v=37"></script>
   <script>
     window.__initShuttleApp = function() {
       try { if (window.__sgTelemetry) window.__sgTelemetry.mark('boot_ready_ms'); } catch (e) {}
@@ -13457,7 +13490,7 @@
       var routeSteps = { step: '', collapsed: false, listScroll: 0, departureOpen: false, stopsOpen: false, fitTimer: 0, liveSheet: null };
       // Step 2's route page: view '' (the trip), 'line' (every stop of the route) or 'stop' (one of them on its own).
       // stop: the stop shown; sheet, scroll: what the trip and the line leave to come back to; drawn: what the map shows.
-      var routeLine = { view: '', stop: -1, leg: -1, timesOpen: false, earlierOpen: false, trip: null, line: null, html: '', drawn: null };
+      var routeLine = { view: '', stop: -1, leg: -1, timesOpen: false, earlierOpen: false, busesOpen: false, trip: null, line: null, html: '', drawn: null, bus: null, busKeys: [] };
       var resultsPlaceholder = document.getElementById('resultsPlaceholder');
       var resultsList = document.getElementById('resultsList');
       var panelTitle = document.getElementById('panelTitle');
@@ -14844,7 +14877,11 @@
             return Promise.resolve({ ok: false, called: false, error: 'customer_resting' });
           }
           return new Promise(function(resolve) {
-            state.queue.push({ resolve: resolve, task: task, call: call, customer: customer });
+            var item = { resolve: resolve, task: task, call: call, customer: customer };
+            // The route the user has open goes before what this phone fetches for everybody (mobile_route_steps).
+            var place = task.kind === 'position' && flags().mobile_route_steps
+              ? state.queue.findIndex(function(other) { return other.task.kind !== 'position'; }) : -1;
+            if (place >= 0) state.queue.splice(place, 0, item); else state.queue.push(item);
             pump();
           }).then(function(result) {
             if (result && result.network) state.network = String(result.network);
@@ -14977,8 +15014,12 @@
         function pollRoute(offer, onAnswer) {
           if (!offer || !offer.target_id || !enabled() || !state.session) return;
           var key = String(offer.target_id);
-          if (polls[key]) { polls[key].until = Date.now() + Number(offer.lease_seconds || 20) * 1000; return; }
-          var entry = polls[key] = { until: Date.now() + Number(offer.lease_seconds || 20) * 1000, timer: 0 };
+          if (polls[key]) {
+            polls[key].until = Date.now() + Number(offer.lease_seconds || 20) * 1000;
+            if (onAnswer) polls[key].onAnswer = onAnswer;
+            return;
+          }
+          var entry = polls[key] = { until: Date.now() + Number(offer.lease_seconds || 20) * 1000, timer: 0, onAnswer: onAnswer };
           var interval = Math.max(5, Number(offer.interval_seconds || 30)) * 1000;
           function tick() {
             entry.timer = 0;
@@ -14995,7 +15036,7 @@
                 if (r && r.ok && r.data && r.data.stop) { delete polls[key]; return; }
                 if (r && r.ok && r.data && r.data.accepted) {
                   entry.until = Math.max(entry.until, Date.now() + interval * 4);
-                  if (typeof onAnswer === 'function') onAnswer();
+                  if (typeof entry.onAnswer === 'function') entry.onAnswer();
                 }
                 entry.timer = window.setTimeout(tick, interval);
               }).catch(function() {
@@ -44049,7 +44090,7 @@
             } };
           }).filter(function(target) { return target && target.context.route_id > 0; });
           liveVehicleController.select(targets, false, selectionOptions);
-        }, 80);
+        }, routeSteps.step === 'map' ? 0 : 80);
       }
 
       function vehicleAssignmentRequestKey(routeId, dayType, departureTime) {
@@ -46723,6 +46764,7 @@
       var ROUTE_LINE_BAR = 52;              // the bar on top at the route page's full height (.route-line-bar)
       var ROUTE_LINE_LEVEL = 4;             // the map's zoom around the boarding stop, and around a stop on its own
       var ROUTE_LINE_STOP_LEVEL = 3;
+      var ROUTE_LINE_BUS_LEVEL = 6;         // around a bus on the road: room for the minutes ahead of it
       var ROUTE_LINE_BUS_SVG = routeLineBar ? routeLineBar.querySelector('.route-line-bus').outerHTML : '';
       // Moved or zoomed by hand (or to my location), the map leaves the route's view: nothing fits the route
       // again until the button for the whole route, and the sheet only slides the map, its zoom kept.
@@ -47962,8 +48004,11 @@
       // They come and go while the fingers still zoom, as the line gets its width (syncRouteTripZoom).
       var ROUTE_TRIP_NAME_LEVEL = 7;
       var ROUTE_TRIP_STOPS_LEVEL = 6;
+      var ROUTE_TRIP_BUS_SEATS_LEVEL = 6;   // a bus on the road says the seats left from here on, when it left from there
+      var ROUTE_TRIP_BUS_TIME_LEVEL = 5;
       var ROUTE_TRIP_PIN_TIP = 0.935;       // where in its image a pin's tip is, from the top
-      var ROUTE_TRIP_MARK_Z = { stop: 20, end: 26, pin: ROUTE_OVERLAY_LAYERS.pin, bubble: ROUTE_OVERLAY_LAYERS.label };
+      // The start and arrival pins are in front of the buses, also of the one in navy (vehicle + 1).
+      var ROUTE_TRIP_MARK_Z = { stop: 20, end: 26, pin: ROUTE_OVERLAY_LAYERS.vehicle + 10, bubble: ROUTE_OVERLAY_LAYERS.label };
       var ROUTE_TRIP_BUBBLE_GAP = 15;       // from the stop to its bubble (.trip-route-bubble[data-side])
       var ROUTE_TRIP_BUBBLE_TAIL = 16;      // the tail from the bubble's near corner
       var routeTripMarks = null;
@@ -48071,6 +48116,9 @@
           var el = document.createElement('div');
           el.className = 'shuttle-point-pin is-trip-pin ' + icon;
           marks.pins.push({ el: el, at: at, overlay: putRouteTripMark(el, at, zIndex, ROUTE_TRIP_PIN_TIP, 60) });
+          // Nothing opens from a pin: a tap on it is one on the bus behind it, or on the map.
+          el.style.pointerEvents = 'none';
+          if (el.parentNode) el.parentNode.style.pointerEvents = 'none';
         }
         rides.forEach(function(ride, rideIndex) {
           ride.stops.forEach(function(stop, stopIndex) {
@@ -48107,6 +48155,13 @@
         if (scale) zoomRouteTripArrows(level, scale);
         else drawRouteTripArrows();
         syncRouteTripMarks(level, !scale);
+        syncRouteTripBuses(level);
+      }
+      // What a bus on the road says at this zoom: nothing on the whole trip, the seats left with the stops' names, when
+      // it left a step closer.
+      function syncRouteTripBuses(level) {
+        var near = Math.round(level);
+        mapContainer.setAttribute('data-bus-zoom', near <= ROUTE_TRIP_BUS_TIME_LEVEL ? '2' : near <= ROUTE_TRIP_BUS_SEATS_LEVEL ? '1' : '0');
       }
       // While it zooms the SDK stretches the drawing of its lines like a picture: a line got up to two and a half
       // times as thick under two fingers and jumped back to its width at the end. Each step takes that out again, so
@@ -48609,7 +48664,7 @@
         routeLine.view = '';
         routeLine.stop = -1;
         routeLine.leg = -1;
-        routeLine.trip = routeLine.line = routeLine.drawn = null;
+        routeLine.trip = routeLine.line = routeLine.drawn = routeLine.bus = null;
         routeLine.html = '';
         if (routeLineEl) routeLineEl.innerHTML = '';
       }
@@ -48620,6 +48675,10 @@
       function routeLineFocusPosition() {
         var option = routeLineOption();
         if (!option || typeof kakao === 'undefined' || !kakao.maps) return null;
+        if (routeLine.bus && routeLine.view === 'line') {
+          var bus = routeLineBuses(option).filter(function(one) { return one.current; })[0] || routeLine.bus;
+          return new kakao.maps.LatLng(bus.lat, bus.lon);
+        }
         var rows = routeLineRows(option);
         var row = rows[routeLine.view === 'stop' ? routeLine.stop : routeLineFocusIndex(rows, option, !!currentIsDepart)];
         var lat = Number(row && row.lat), lng = Number(row && row.lng);
@@ -48631,7 +48690,7 @@
         return rows.length ? rows : getActiveRouteDetailStops(option);
       }
       // leg: which shuttle of a trip with a change.
-      function openRouteLine(leg) {
+      function openRouteLine(leg, bus) {
         if (routeSteps.step !== 'map' || routeLine.view) return false;
         routeLine.leg = leg >= 0 ? leg : -1;
         var option = routeLineOption(), listWrap = routeStepsListWrap();
@@ -48639,8 +48698,55 @@
         routeLine.trip = { sheet: routeStepSheetState(), scroll: listWrap ? listWrap.scrollTop : 0 };
         routeLine.timesOpen = false;
         routeLine.earlierOpen = false;
+        // The buses' list is open for one tapped on the map.
+        routeLine.busesOpen = !!bus;
+        routeLine.bus = bus || null;
         showRouteLineView('line', -1, 'sheet-half', 0);
         return true;
+      }
+      // A tap on a bus on the map: the page of its route for the departure it runs, the map on the bus. The departure
+      // becomes the trip's, as one chosen from the timetable does; one that cannot (selection.other) is only shown.
+      function openRouteLineFromBus(selection) {
+        if (routeSteps.step !== 'map' || !selection || !selection.target) return null;
+        var lat = Number(selection.lat), lon = Number(selection.lon), trip = selection.target.option;
+        if (!isFinite(lat) || !isFinite(lon)) return null;
+        var leg = -1;
+        if (isShuttleTransferOption(trip)) {
+          for (var i = 0, one; leg < 0 && (one = routeTripLegOption(trip, i)); i++) {
+            if (Number(one.route_id) === Number(selection.target.context.route_id)) leg = i;
+          }
+          if (leg < 0) return null;
+        }
+        var chosen = selection.other ? Promise.resolve(false) : selectRouteDepartureFromVehicle(selection);
+        var bus = { time: String(selection.departureTime || ''), routeId: Number(selection.target.context.route_id), vehicleId: selection.vehicleId || '', lat: lat, lon: lon,
+          // Tapped on a map closer than that, it stays where it is: two buses side by side would be one again.
+          level: selection.listed ? ROUTE_LINE_BUS_LEVEL : Math.min(map.getLevel(), ROUTE_LINE_BUS_LEVEL) };
+        if (routeLine.view) {
+          routeLine.leg = leg;
+          routeLine.bus = bus;
+          routeLine.busesOpen = true;
+          routeLine.line = null;
+          // Picked in the list, the list stays where it is.
+          var listWrap = selection.listed ? routeStepsListWrap() : null;
+          showRouteLineView('line', -1, 'sheet-half', listWrap ? listWrap.scrollTop : 0);
+        } else openRouteLine(leg, bus);
+        revealRouteLineBus();
+        return chosen;
+      }
+      // A long list scrolls just as far as it takes for the bus looked at to be in sight above the half sheet's edge.
+      function revealRouteLineBus() {
+        var listWrap = routeStepsListWrap(), row = routeLineEl ? routeLineEl.querySelector('.route-line-bus-row.is-current') : null;
+        if (!listWrap || !row || !row.offsetHeight) return;
+        var bar = document.getElementById('sheetDragArea');
+        var over = row.getBoundingClientRect().bottom - listWrap.getBoundingClientRect().top + 12 - (routeTripHeights().half - (bar ? bar.offsetHeight : 0));
+        if (over > 0) listWrap.scrollTop += Math.ceil(over);
+      }
+      // The buses on the route, the first to have left first. current: the one tapped, or those of the trip's departure.
+      function routeLineBuses(option) {
+        if (!liveVehicleController || typeof liveVehicleController.buses !== 'function') return [];
+        return liveVehicleController.buses(option.route_id).sort(function(a, b) {
+          return String(a.departureTime).localeCompare(String(b.departureTime)) || String(a.plate).localeCompare(String(b.plate));
+        });
       }
       function openRouteLineStop(index) {
         var option = routeLineOption(), listWrap = routeStepsListWrap();
@@ -48711,7 +48817,7 @@
         if (!routeLine.view || routeTripView.free || !map || !resultsPanel) return;
         var position = routeLineFocusPosition();
         if (!position) return;
-        var level = routeLine.view === 'stop' ? ROUTE_LINE_STOP_LEVEL : ROUTE_LINE_LEVEL;
+        var level = routeLine.view === 'stop' ? ROUTE_LINE_STOP_LEVEL : routeLine.bus ? routeLine.bus.level : ROUTE_LINE_LEVEL;
         if (map.getLevel() !== level) {
           map.setCenter(position);
           map.setLevel(level);
@@ -48808,6 +48914,7 @@
             (sub ? '<div class="route-line-sub">' + escapeHtml(sub) + '</div>' : '') +
             '<div class="route-line-run">' + escapeHtml(first && last && first !== last ? first + '~' + last : first) + '<span class="route-line-running"></span></div>' +
           '</div>' +
+          '<div class="route-line-buses" hidden></div>' +
           (times.length ? '<button type="button" class="route-line-times-btn" data-line-times="1" aria-expanded="' + !!routeLine.timesOpen + '">' +
               '<span>출발 시간<span class="route-line-times-count">' + times.length + '회</span></span><span class="route-trip-chevron" aria-hidden="true"></span></button>' +
             '<div class="route-line-times"' + (routeLine.timesOpen ? '' : ' hidden') + '>' + buildRouteLineTimesHtml(card) + '</div>' : '') +
@@ -48874,20 +48981,60 @@
           '</div></div>';
       }
       // "3대 운행 중", from the buses the map shows for the route; nothing while that is not known (another day's
-      // timetable, a browser without live positions).
+      // timetable, a browser without live positions). A tap on it folds the list of them in and out.
       function syncRouteLineRunning() {
         var node = routeLineEl && routeLine.view ? routeLineEl.querySelector('.route-line-running') : null;
         if (!node) return;
         var count = liveVehicleController && typeof liveVehicleController.running === 'function' ? liveVehicleController.running(routeLine.leg >= 0 ? (routeLineOption() || {}).route_id : null) : null;
-        var html = count == null ? '' : (node.previousSibling ? ' · ' : '') + '<b>' + Number(count) + '대</b> 운행 중';
+        var listed = syncRouteLineBuses();
+        var text = count == null ? '' : '<b>' + Number(count) + '대</b> 운행 중';
+        var html = text && (node.previousSibling ? ' · ' : '') + (listed ? '<button type="button" class="route-line-running-btn" data-line-buses="1" aria-expanded="' + !!routeLine.busesOpen + '"><span>' + text + '</span><span class="route-trip-chevron" aria-hidden="true"></span></button>' : text);
         if (node.innerHTML !== html) node.innerHTML = html;
+      }
+      // Every bus on the route: when it left, its number, how full it is, the seats left. The one looked at stands out;
+      // it stays named here when its position is lost. A tap on another is a tap on it on the map. Says how many it lists.
+      function syncRouteLineBuses() {
+        var box = routeLineEl.querySelector('.route-line-buses'), option = routeLineOption();
+        if (!box || !option) return 0;
+        var shown = getOptionDisplayDepartureTime(option), change = routeDepartureSelections.get(option);
+        var rows = routeLineBuses(option), tapped = routeLine.bus;
+        if (tapped && !rows.some(function(bus) { return bus.current; })) {
+          var after = rows.filter(function(bus) { return String(bus.departureTime) <= tapped.time; }).length;
+          rows.splice(after, 0, { departureTime: tapped.time, current: true, lost: true });
+        }
+        // The times of the stops below stay the trip's when the bus tapped runs another departure.
+        var other = tapped && tapped.time && shown && tapped.time !== shown && !(change && change.pending) ? '정류장 시각은 ' + shown + ' 출발 기준' : '';
+        routeLine.busKeys = rows.map(function(bus) { return bus.key || ''; });
+        var html = rows.map(function(bus, index) {
+          var more = [bus.plate ? '차량 ' + bus.plate : '', bus.load ? '탑승 ' + bus.load : '', bus.lost ? '버스 위치를 확인하지 못했어요' : bus.stale ? '마지막 확인 위치' : ''].filter(Boolean).join(' · ');
+          var tag = bus.key ? 'button' : 'div';
+          return '<' + tag + (bus.key ? ' type="button" data-line-bus="' + index + '"' : '') + ' class="route-line-bus-row' + (bus.current ? ' is-current" aria-current="true"' : '"') + '>' +
+            '<span class="route-line-bus-mark" aria-hidden="true">' + ROUTE_LINE_BUS_SVG + '</span>' +
+            '<span class="route-line-bus-main"><b>' + escapeHtml(bus.departureTime ? bus.departureTime + ' 출발' : '버스') + '</b>' +
+            (more ? '<span>' + escapeHtml(more) + '</span>' : '') + (other && bus.current ? '<span>' + escapeHtml(other) + '</span>' : '') + '</span>' +
+            (bus.seats ? '<span class="route-line-bus-seats">잔여 <b>' + escapeHtml(bus.seats) + '</b></span>' : '') + '</' + tag + '>';
+        }).join('');
+        if (box.innerHTML !== html) box.innerHTML = html;
+        box.hidden = !html || !routeLine.busesOpen;
+        return rows.length;
       }
       function onRouteLineClick(e) {
         var target = e.target && e.target.closest ? e.target : null;
         if (!target || !routeLine.view) return;
         var times = target.closest('[data-line-times]'), time = target.closest('.time-item, .time-item-extra');
         var earlier = target.closest('[data-line-earlier]'), stop = target.closest('[data-line-stop]');
-        if (times) {
+        var buses = target.closest('[data-line-buses]'), bus = target.closest('[data-line-bus]');
+        if (buses) {
+          routeLine.busesOpen = !routeLine.busesOpen;
+          syncRouteLineRunning();
+          // Under a sheet at the bottom the list would open out of sight.
+          if (routeLine.busesOpen && resultsPanel.classList.contains('sheet-peek')) {
+            setSheetState('sheet-half');
+            startRouteTripFollow();
+          }
+        } else if (bus) {
+          liveVehicleController.tapBus(routeLine.busKeys[Number(bus.getAttribute('data-line-bus'))]);
+        } else if (times) {
           routeLine.timesOpen = !routeLine.timesOpen;
           times.setAttribute('aria-expanded', String(routeLine.timesOpen));
           var box = routeLineEl.querySelector('.route-line-times');
@@ -48898,6 +49045,7 @@
           var card = routeLineCard();
           var index = Array.prototype.indexOf.call(routeLineEl.querySelectorAll('.time-item, .time-item-extra'), time);
           var own = card ? card.querySelectorAll('.route-detail-panel .time-item, .route-detail-panel .time-item-extra')[index] : null;
+          routeLine.bus = null;
           if (own) own.click();
         } else if (earlier) openRouteLineEarlier(earlier);
         else if (stop) openRouteLineStop(Number(stop.getAttribute('data-line-stop')));
@@ -49190,7 +49338,7 @@
       // ROUTE_TRIP_FLIGHT_LEVELS at most: beyond that the tiles are blocks, or a stamp in an empty map. What is left of
       // the way is skipped between the two, where the SDK puts new tiles up anyway.
       var ROUTE_TRIP_SPOT_LEVEL = 3, ROUTE_TRIP_FLIGHT_LEVELS = 3;
-      var routeTripFlight = { to: null, under: false, raf: 0, scrollRaf: 0, tiles: null };   // under: its first zoom has begun
+      var routeTripFlight = { to: null, under: false, raf: 0, scrollRaf: 0, tiles: null, level: ROUTE_TRIP_SPOT_LEVEL };   // under: its first zoom has begun
       // Where the points of the rail are (buildRouteTripRailHtml), in their order.
       function routeTripSpots(option, isDepart, points) {
         if (isShuttleTransferOption(option)) return points.map(function(point) { return routeTripPoint(point && point.at); });
@@ -49243,8 +49391,8 @@
       }
       // The way there: distance = px on the screen at the present level, room = px across what is in sight. 'slide' at
       // this zoom, or the level the first of two zooms goes to (0: one zoom, straight to the point's own level).
-      function planRouteTripFlight(level, distance, room) {
-        var own = ROUTE_TRIP_SPOT_LEVEL, most = ROUTE_TRIP_FLIGHT_LEVELS;
+      function planRouteTripFlight(level, distance, room, own) {
+        var most = ROUTE_TRIP_FLIGHT_LEVELS;
         var close = distance * Math.pow(2, level - own);   // px at the point's own level
         if (level === own && close <= room * 2) return { slide: true, via: 0 };
         var both = Math.max(level, own);
@@ -49265,11 +49413,36 @@
         routeSteps.liveSheet = null;
         return visible ? { height: height, x: (visible.left + visible.right) / 2, y: (visible.top + visible.bottom) / 2, across: Math.min(visible.right - visible.left, visible.bottom - visible.top) * 0.9 } : null;
       }
-      function flyRouteTripTo(at) {
+      function flyRouteTripTo(at, level) {
         cancelAnimationFrame(routeTripFlight.raf);
         routeTripFlight.to = new kakao.maps.LatLng(at.lat, at.lng);
+        routeTripFlight.level = level || ROUTE_TRIP_SPOT_LEVEL;
         routeTripFlight.under = false;
         stepRouteTripFlight();
+      }
+      // A tap on buses drawn as one icon: the map goes closer on them until they stand ROUTE_TRIP_BUSES_APART px from
+      // one another, as long as all of them stay in sight. At ROUTE_TRIP_SPOT_LEVEL at the latest each has an icon of its own.
+      var ROUTE_TRIP_BUSES_APART = 60;
+      function showRouteTripBuses(places) {
+        if (routeSteps.step !== 'map' || !map || !places.length) return;
+        var proj = map.getProjection(), room = routeTripFlightRoom(), now = map.getLevel();
+        if (!room) return;
+        var px = places.map(function(at) { var point = proj.containerPointFromCoords(new kakao.maps.LatLng(at[0], at[1])); return [Number(point.x), Number(point.y)]; });
+        var least = Infinity, most = 0;
+        px.forEach(function(a, index) {
+          px.slice(index + 1).forEach(function(b) {
+            var apart = Math.hypot(a[0] - b[0], a[1] - b[1]);
+            least = Math.min(least, apart);
+            most = Math.max(most, apart);
+          });
+        });
+        var level = Math.max(1, now - 1);
+        while (level > ROUTE_TRIP_SPOT_LEVEL && least * Math.pow(2, now - level) < ROUTE_TRIP_BUSES_APART && most * Math.pow(2, now - level + 1) <= room.across) level -= 1;
+        function middle(axis) { var all = places.map(function(at) { return at[axis]; }); return (Math.min.apply(null, all) + Math.max.apply(null, all)) / 2; }
+        cancelRouteTripFit();
+        setRouteTripFree(true);
+        holdRouteTripFollow();
+        flyRouteTripTo({ lat: middle(0), lng: middle(1) }, level);
       }
       function stopRouteTripFlight() {
         cancelAnimationFrame(routeTripFlight.raf);
@@ -49294,11 +49467,11 @@
       function stepRouteTripFlight() {
         var to = routeTripFlight.to;
         if (!to || routeKeep.zooming) return;
-        var room = routeSteps.step === 'map' && !routeLine.view ? routeTripFlightRoom() : null;
+        var room = routeSteps.step === 'map' ? routeTripFlightRoom() : null;
         if (!room) { stopRouteTripFlight(); return; }
         cancelAnimationFrame(routeTripFlight.raf);
-        var own = ROUTE_TRIP_SPOT_LEVEL, level = map.getLevel(), way = routeTripFlightWay(to, room);
-        var plan = routeTripFlight.under ? { slide: level === own, via: 0 } : planRouteTripFlight(level, way.distance, room.across);
+        var own = routeTripFlight.level, level = map.getLevel(), way = routeTripFlightWay(to, room);
+        var plan = routeTripFlight.under ? { slide: level === own, via: 0 } : planRouteTripFlight(level, way.distance, room.across, own);
         if (plan.slide) {
           // There, but for the whole pixels the SDK moves by.
           if (way.distance < 4) endRouteTripFlight();
@@ -49339,6 +49512,7 @@
       var KAKAO_TILE_PX = 256, KAKAO_COORD_PER_METER = 2.5, KAKAO_TILE_ORIGIN = { x: -75000, y: -150000 };
       function loadRouteTripFlightTiles(to, room, way, level, via) {
         routeTripFlight.tiles = [];
+        var own = routeTripFlight.level;
         var pane = findMapOverlayPane(), tile = pane && pane.parentElement ? pickZoomTile(pane.parentElement, pane) : null, rect = readZoomTileRect(tile);
         var parts = rect ? /^(.*\/)(\d+)\/(\d+)\/(\d+)(\.\w+(?:\?.*)?)$/.exec(tile.src) : null;
         if (!parts || Number(parts[2]) !== level) return;
@@ -49359,11 +49533,11 @@
           }
         }
         if (via) {
-          var turn = Math.min(via, ROUTE_TRIP_SPOT_LEVEL + ROUTE_TRIP_FLIGHT_LEVELS), far = way.distance / Math.pow(2, turn - level);
+          var turn = Math.min(via, own + ROUTE_TRIP_FLIGHT_LEVELS), far = way.distance / Math.pow(2, turn - level);
           var part = via > level && far > 0 ? Math.min(far, room.across) / 2 / far : 0;
           load(turn, way.dx / Math.pow(2, turn - level) * part, way.dy / Math.pow(2, turn - level) * part);
         }
-        load(ROUTE_TRIP_SPOT_LEVEL, 0, 0);
+        load(own, 0, 0);
       }
       // Moves the map at once so that the place is at this point of it.
       function shiftRouteTripMap(place, x, y) {
@@ -55696,8 +55870,19 @@
             return flags.pc_live_positions !== false || crowdAgent.isAppPage();
           },
           getMap: function() { return map; }, getMapContainer: function() { return mapContainer; },
-          onSelectDeparture: selectRouteDepartureFromVehicle,
+          onSelectDeparture: function(selection) {
+            return openRouteLineFromBus(selection) || selectRouteDepartureFromVehicle(selection);
+          },
           onRunning: syncRouteLineRunning,
+          // The phone's route results in two steps show the buses as the round icon of the trip's bar.
+          markerStyle: function() { return routeSteps.step ? 'bus' : ''; },
+          busIcon: ROUTE_LINE_BUS_SVG,
+          busInFocus: function() { return routeLine.view && routeLine.bus ? routeLine.bus : null; },
+          // Several drawn as one: closer; from this level on each has an icon of its own.
+          onBusesTogether: showRouteTripBuses,
+          busApartLevel: ROUTE_TRIP_SPOT_LEVEL,
+          quickFirst: function() { return !!routeSteps.step; },
+          mapZooming: function() { return zoomLive.running; },
           canSelectDeparture: function(selection) {
             return canSelectRouteDeparture(selection.target.option, selection.departureTime);
           },
