@@ -5687,6 +5687,15 @@
       z-index: 0;
       overflow: hidden;
     }
+    /* A finger resting on the map: WebKit took the marks' words for text and painted the whole map as selected, with its
+       Copy menu. */
+    @media (pointer: coarse) {
+      #map, #arrivalReportStopMap {
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+    }
 
     /* 셔틀 안내 메시지 (지도 상단, 노선·탑승장소 강조) */
     .shuttle-message {
@@ -20057,7 +20066,7 @@
             row.classList.add('editing');
           } else if (favorite.available !== false) {
             row.addEventListener('click', function() {
-              if (withPlaces) closeMobileSearchScreen();   // opened from its list of places
+              if (withPlaces) closeMobileSearchScreen(true);   // opened from its list of places
               if (favorite.favorite_kind === 'shuttle_transfer') {
                 openTransferFavoriteRoute(favorite.favorite_id, { source: 'modal' });
               } else {
@@ -20583,7 +20592,8 @@
         syncSearchBackButton();
         keepMobileSearchScreenAtTop();
       }
-      function closeMobileSearchScreen() {
+      // picked: a line of the history or of the favourites was opened, so what was being typed was not searched.
+      function closeMobileSearchScreen(picked) {
         if (!mobileSearchScreen.open) return;
         mobileSearchScreen.open = false;
         document.body.classList.remove('search-screen-open');
@@ -20591,6 +20601,7 @@
         var overRoutes = mobileSearchScreen.routes;
         mobileSearchScreen.routes = false;
         if (searchInput && (overRoutes || (placeSheet.free && mobileSearchScreen.keyword))) searchInput.value = mobileSearchScreen.keyword;
+        else if (searchInput && picked === true) searchInput.value = '';
         mobileSearchScreen.keyword = '';
         if (overRoutes && routeModeDirection && headerEl) {
           headerEl.classList.add('route-mode');
@@ -20796,7 +20807,7 @@
         row.innerHTML = html;
         row.addEventListener('click', function() {
           if (line.keyword) { searchPlaceHistoryKeyword(item); return; }
-          closeMobileSearchScreen();
+          closeMobileSearchScreen(true);
           replayRecentRouteSearch(item, 'search_screen');
         });
         var delBtn = row.querySelector('.place-history-delete');
@@ -26666,10 +26677,12 @@
         window.addEventListener('popstate', function() { setTimeout(syncMapEdgeBack, 0); });
         syncMapEdgeBack();
       }
-      // With nothing open, or with the old look, the edge is the map's as ever.
+      // With nothing open, or with the old look, the edge is the map's as ever. A shared link opens its trip without a
+      // touch, so without an entry until the first one: the strip is there from the start (a swipe then leaves for the
+      // page before the link, as over the sheet).
       function syncMapEdgeBack() {
         if (!syncMapEdgeBack.strip) return;
-        syncMapEdgeBack.strip.hidden = !(historyLayers.installed && historyStateDepth(window.history.state) > 0 &&
+        syncMapEdgeBack.strip.hidden = !(historyLayers.installed && (historyStateDepth(window.history.state) > 0 || routeSteps.step === 'map') &&
           document.documentElement.classList.contains('home-bar'));
       }
       function bindMapMouseAsTouch(container) {
@@ -31936,12 +31949,12 @@
       // ── from a list ──
       function searchPlaceFav(fav, direction) {
         var place = placeFavPlace(fav);
-        closeMobileSearchScreen();
+        closeMobileSearchScreen(true);
         closeRouteFavoritesModal();
         if (place) runRouteSearchWithPlace(place, direction, { placeSource: place.place_source, searchSource: 'place_favorite' });
       }
       function showPlaceFavOnMap(fav) {
-        closeMobileSearchScreen();
+        closeMobileSearchScreen(true);
         closeRouteFavoritesModal();
         if (!map) return;
         // The phone's routes and place results lie over the map: back to the home first.
@@ -49372,6 +49385,7 @@
         document.body.classList.toggle('route-steps', !!step);
         document.body.classList.toggle('route-steps-list', list);
         document.body.classList.toggle('route-steps-map', step === 'map');
+        syncMapEdgeBack();
         var collapsed = step === 'list' && routeSteps.collapsed;
         if (headerEl) headerEl.classList.toggle('route-steps-collapsed', collapsed);
         if (routeStepsCloseBtn) routeStepsCloseBtn.hidden = !list;
