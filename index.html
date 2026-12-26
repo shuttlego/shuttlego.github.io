@@ -446,13 +446,14 @@
       var EARLY_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
       var EARLY_TAP_MAX_MS = 5000;
       var EARLY_GIVE_UP_MS = 10000;  // after the app started, without a bootstrap answer
-      var EARLY_BUTTONS = { btnMapBoard: 'board', btnMapStops: 'stops', noticeOpenBtn: 'notif', mobileNoticeOpenBtn: 'notif' };
+      var EARLY_BUTTONS = { btnMapBoard: 'board', btnMapStops: 'stops', btnMapFav: 'favs', noticeOpenBtn: 'notif', mobileNoticeOpenBtn: 'notif' };
       var early = { tokens: null, stored: null, appliedAt: 0, settled: false, started: false, done: false, tap: null };
       function earlyTokensOf(flags) {
         var list = [];
         if (flags.board) list.push('board');
         if (flags.notifications) list.push('notif');
         if (flags.map_stops) list.push('stops');
+        if (flags.place_favorites) list.push('favs');
         if (flags.mobile_search_screen) list.push('bar');
         return list.join(' ');
       }
@@ -585,7 +586,7 @@
       // but may still be waiting for the flags).
       document.addEventListener('click', function(e) {
         if (early.tokens === null || early.done) return;
-        var el = e.target && e.target.closest ? e.target.closest('#btnMapBoard, #btnMapStops, #noticeOpenBtn, #mobileNoticeOpenBtn') : null;
+        var el = e.target && e.target.closest ? e.target.closest('#btnMapBoard, #btnMapStops, #btnMapFav, #noticeOpenBtn, #mobileNoticeOpenBtn') : null;
         if (!el || (' ' + early.tokens + ' ').indexOf(' ' + EARLY_BUTTONS[el.id] + ' ') < 0) { earlyDropTap(); return; }
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -4125,27 +4126,38 @@
         box-shadow: none;
         overscroll-behavior: contain;
       }
+      /* A line: what it is in a grey circle (a glass for a keyword, a bus for a route), its text, its day, x. The
+         rule between two lines starts at the text. */
       .place-history-popover.screen .place-history-item {
-        min-height: 56px;
-        padding: 0 8px 0 20px;
-        gap: 12px;
+        position: relative;
+        min-height: 60px;
+        padding: 0 6px 0 16px;
+        gap: 14px;
         border: none;
-        border-bottom: 1px solid #f1f5f9;
         border-radius: 0;
         background: #fff;
+        -webkit-tap-highlight-color: transparent;
       }
+      .place-history-popover.screen .place-history-item::after { content: ''; position: absolute; left: 66px; right: 16px; bottom: 0; height: 1px; background: #eef0f3; }
       .place-history-popover.screen .place-history-item:active { background: #f8fafc; }
-      .place-history-popover.screen .place-history-keyword { font-size: 16px; color: #111827; }
-      .place-history-popover.screen .place-history-date { font-size: 13px; color: #94a3b8; }
-      .place-history-popover.screen .place-history-delete {
-        width: 40px;
-        height: 40px;
-        border-radius: 20px;
-        background: transparent;
-        color: #9ca3af;
-        font-size: 24px;
-        font-weight: 400;
+      .place-history-popover.screen .place-history-icon {
+        flex: 0 0 36px; display: grid; place-items: center; height: 36px; border-radius: 50%; background: #f1f2f4; color: #6b7280;
       }
+      .place-history-popover.screen .place-history-icon svg { display: block; width: 18px; height: 18px; color: inherit; }
+      .place-history-popover.screen .place-history-keyword { font-size: 16px; color: #111827; }
+      .place-history-popover.screen .place-history-route { flex: 1 1 auto; min-width: 0; padding: 11px 0; text-align: left; font-size: 16px; line-height: 1.4; }
+      .place-history-popover.screen .place-history-end { display: flex; align-items: center; gap: 6px; color: #111827; }
+      .place-history-popover.screen .place-history-end.site { color: #7b8190; }
+      .place-history-popover.screen .place-history-end span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .place-history-popover.screen .place-history-end svg { flex: 0 0 auto; width: 15px; height: 15px; color: #9ca3af; }
+      .place-history-popover.screen .place-history-date { margin-left: -2px; font-size: 14px; color: #7b8190; font-variant-numeric: tabular-nums; }
+      .place-history-popover.screen .place-history-delete {
+        display: grid; place-items: center; width: 40px; height: 44px; margin-left: -10px; border-radius: 0; background: transparent; color: #6b7280;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .place-history-popover.screen .place-history-delete svg { width: 17px; height: 17px; }
+      .place-history-popover.screen .place-history-delete-none { flex: 0 0 auto; width: 40px; margin-left: -10px; }
+      .place-history-popover.screen .place-history-note { padding: 18px 20px 24px; font-size: 13px; color: #94a3b8; text-align: center; }
       .place-history-popover.screen .place-history-empty { padding: 32px 20px; font-size: 14px; }
     }
     @media (min-width: 769px) {
@@ -6400,6 +6412,165 @@
       .btn-map-stops { width: 44px; height: 44px; }
       .btn-map-stops svg { width: 26px; height: 26px; }
     }
+    /* Saved places (switch: place_favorites): the star button above the stops button with a pink pin on every
+       saved place, a star and a pencil next to a place's name, the sheet to name it, the note under a save, and
+       the lists of the search screen and the menu. */
+    .btn-map-fav[hidden], .place-fav-btn[hidden], .place-fav-orig[hidden] { display: none !important; }
+    .btn-map-fav.shared-route-hidden { display: none !important; }
+    .btn-map-fav {
+      width: 48px; height: 48px; padding: 0; border: none; border-radius: 50%; background: #fff; color: #1e293b;
+      box-shadow: 0 2px 8px rgba(0,0,0,.15); cursor: pointer; display: flex; align-items: center; justify-content: center;
+      transition: background .15s, box-shadow .15s;
+    }
+    .btn-map-fav:hover { background: #f5f5f5; box-shadow: 0 2px 12px rgba(0,0,0,.2); }
+    .btn-map-fav.active { background: #1428A0; color: #fff; }
+    .btn-map-fav svg { display: block; width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+    .btn-map-fav.active svg { fill: currentColor; }
+    @media (max-width: 768px) {
+      .btn-map-fav { width: 44px; height: 44px; }
+      .btn-map-fav svg { width: 25px; height: 25px; }
+      /* The phone's routes have the map to themselves. */
+      body.route-steps-list .place-fav-pin, body.route-steps-map .place-fav-pin { display: none; }
+    }
+    .place-fav-pin { position: relative; width: 32px; height: 32px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .place-fav-pin i {
+      display: grid; place-items: center; width: 32px; height: 32px; box-sizing: border-box; border: 2.5px solid #fff; border-radius: 50%;
+      background: #f0506e; color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.28);
+    }
+    .place-fav-pin svg { display: block; width: 18px; height: 18px; }
+    .place-fav-pin b {
+      position: absolute; top: 100%; left: 50%; transform: translateX(-50%); max-width: 150px; padding: 1px 3px 3px; overflow: hidden;
+      text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; line-height: 1.25; color: #111827;
+      text-shadow: -1.2px 0 #fff, 1.2px 0 #fff, 0 1.2px #fff, 0 -1.2px #fff, 1px 1px #fff, -1px -1px #fff, 1px -1px #fff, -1px 1px #fff;
+    }
+    .place-fav-pin.nameless b { visibility: hidden; }
+    .place-fav-pin.covered { display: none; }
+    .place-fav-btn {
+      flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: none; border-radius: 8px;
+      background: none; color: #6b7280; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+    }
+    .place-fav-btn svg { display: block; width: 24px; height: 24px; }
+    .place-fav-btn.on { color: #f0506e; }
+    .place-fav-btn:disabled { opacity: .5; }
+    .place-fav-edit { width: 30px; color: #9ca3af; }
+    .place-fav-edit svg { width: 16px; height: 16px; }
+    .bubble-container .bubble-header.has-fav { gap: 0; }
+    .bubble-container .has-fav .bubble-name { flex: 0 1 auto; margin-right: auto; padding-right: 4px; overflow-wrap: anywhere; }
+    .bubble-container .has-fav .place-fav-edit:not([hidden]) { margin: -4px auto -4px -4px; }
+    .bubble-container .has-fav.saved .bubble-name { margin-right: 0; }
+    .bubble-container .has-fav .place-fav-star { margin: -4px 0; }
+    .bubble-container .has-fav .bubble-close { margin-right: -6px; }
+    .map-stop-sheet-head .map-stop-sheet-title { padding-right: 2px; }
+    .map-stop-sheet-head .place-fav-btn { margin-top: -7px; }
+    .map-stop-sheet-head .place-fav-edit { margin-right: -8px; }
+    .result-card .name.has-fav { display: flex; align-items: center; gap: 4px; overflow: visible; }
+    .result-card .name.has-fav > * { flex: 0 0 auto; }
+    .result-card .name.has-fav .place-fav-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .result-card .name.has-fav .place-fav-orig { flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; font-weight: 400; color: #7b8190; }
+    .result-card .name .place-fav-btn { margin: -8px 0; }
+    .result-card .name .place-fav-edit { margin-left: -5px; }
+    .result-card .name .place-fav-star { margin-left: auto; margin-right: -4px; }
+    .result-card:not(.selected) .place-fav-edit { display: none; }
+    .result-card:not(.selected) .place-fav-star { pointer-events: none; }
+    .result-card:not(.selected) .place-fav-star:not(.on) { visibility: hidden; }
+    @media (hover: hover) {
+      .result-card:hover .place-fav-star, .result-card:hover .place-fav-star:not(.on) { visibility: visible; pointer-events: auto; }
+    }
+    .place-fav-toast {
+      position: fixed; z-index: 240; left: 50%; transform: translate(-50%, 8px); display: flex; align-items: center; gap: 12px; box-sizing: border-box;
+      width: max-content; max-width: min(420px, calc(100vw - 24px)); min-height: 48px; padding: 6px 16px; border-radius: 14px; background: rgba(31, 41, 55, .95);
+      color: #fff; font-size: 14px; font-weight: 500; line-height: 1.4; box-shadow: 0 6px 18px rgba(0,0,0,.25);
+      opacity: 0; visibility: hidden; transition: opacity .18s, transform .18s, visibility .18s;
+    }
+    .place-fav-toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+    .place-fav-toast span { flex: 1; min-width: 0; }
+    /* What lies under it stays within reach. */
+    .place-fav-toast, .place-fav-toast.show { pointer-events: none; }
+    .place-fav-toast.show button { pointer-events: auto; }
+    @media (max-width: 768px) { .place-fav-toast { width: calc(100vw - 24px); } }
+    .place-fav-toast button { flex: 0 0 auto; min-height: 36px; margin-right: -8px; padding: 0 8px; border: none; background: none; color: #9db8ff; font: inherit; font-weight: 700; cursor: pointer; }
+    .place-fav-dim { position: fixed; inset: 0; z-index: 226; display: none; background: rgba(0,0,0,.45); }
+    .place-fav-dim.show { display: block; }
+    .place-fav-name-sheet {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); box-sizing: border-box; width: min(380px, calc(100vw - 24px));
+      padding: 24px 20px 20px; border-radius: 18px; background: #fff; box-shadow: 0 24px 44px rgba(15, 23, 42, .22);
+    }
+    .place-fav-name-sheet h3 { margin: 0 0 6px; font-size: 19px; font-weight: 700; color: #111827; }
+    .place-fav-name-sheet p { margin: 0 0 16px; font-size: 14px; line-height: 1.45; color: #6b7280; overflow-wrap: anywhere; }
+    .place-fav-name-field { display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 14px; border: 1.5px solid #1428A0; border-radius: 12px; box-sizing: border-box; }
+    .place-fav-name-field input { flex: 1; min-width: 0; height: 46px; padding: 0; border: none; outline: none; background: none; font: inherit; font-size: 16px; color: #111827; }
+    .place-fav-name-field input::placeholder { color: #9ca3af; }
+    .place-fav-name-field em { font-style: normal; font-size: 13px; color: #9ca3af; font-variant-numeric: tabular-nums; }
+    .place-fav-chips { display: flex; gap: 8px; margin-top: 12px; }
+    .place-fav-chips[hidden] { display: none; }
+    .place-fav-chips button { height: 36px; padding: 0 16px; border: none; border-radius: 18px; background: #f1f3f6; color: #374151; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+    .place-fav-name-btns { display: flex; gap: 10px; margin-top: 18px; }
+    .place-fav-name-btns button { flex: 1; height: 50px; border: none; border-radius: 12px; background: #f1f3f6; color: #374151; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+    .place-fav-name-btns .primary { flex: 2; background: #1428A0; color: #fff; }
+    .place-fav-name-btns button:disabled { opacity: .6; }
+    @media (max-width: 768px) {
+      .place-fav-name-sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto; transform: none; padding: 26px 20px calc(env(safe-area-inset-bottom) + 20px); border-radius: 20px 20px 0 0; animation: place-fav-up .22s cubic-bezier(.22, .8, .3, 1); }
+      .place-fav-name-sheet::before { content: ''; position: absolute; top: 9px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: #d8dbe0; }
+      .place-fav-name-sheet.over-keyboard { padding-bottom: 16px; }
+      @keyframes place-fav-up { from { transform: translateY(100%); } }
+      @media (prefers-reduced-motion: reduce) { .place-fav-name-sheet { animation: none; } }
+    }
+    .place-fav-bar { display: flex; align-items: center; gap: 8px; padding: 8px 16px 10px; background: #fff; }
+    .place-fav-bar button { height: 38px; padding: 0 16px; border: none; border-radius: 19px; background: #f1f3f6; color: #374151; font: inherit; font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .place-fav-bar button[aria-selected="true"] { background: #1428A0; color: #fff; }
+    .place-fav-bar .place-fav-bar-edit { margin-left: auto; margin-right: -8px; padding: 0 8px; background: none; color: #6b7280; font-weight: 500; }
+    .place-fav-bar .place-fav-bar-edit.on { color: #1428A0; font-weight: 700; }
+    .place-history-popover.screen .place-fav-bar { position: sticky; top: 0; z-index: 2; transition: transform .2s ease; }
+    .place-history-popover.screen .place-fav-bar.away { transform: translateY(-100%); }
+    @media (prefers-reduced-motion: reduce) { .place-history-popover.screen .place-fav-bar { transition: none; } }
+    .place-history-popover.screen .place-history-icon.fav { background: rgba(240, 80, 110, .12); color: #f0506e; }
+    .place-history-popover.screen .place-history-icon.fav svg { width: 21px; height: 21px; }
+    .place-history-popover.screen .place-history-icon.stop svg { width: 21px; height: 21px; }
+    .home-favorite-title .route-favorite-icon { display: inline-block; width: 15px; height: 15px; margin-right: 4px; vertical-align: -2px; color: #f0506e; }
+    .place-fav-row { position: relative; display: flex; align-items: center; gap: 8px; min-height: 68px; padding: 0 14px 0 16px; background: #fff; }
+    .place-fav-row::after { content: ''; position: absolute; left: 66px; right: 16px; bottom: 0; height: 1px; background: #eef0f3; }
+    .place-fav-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; align-self: stretch; padding: 0; border: none; background: none; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .place-fav-main i { flex: 0 0 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: #f1f2f4; color: #6b7280; }
+    .place-fav-main i svg { display: block; width: 20px; height: 20px; }
+    .place-fav-main > span { flex: 1; min-width: 0; }
+    .place-fav-main b, .place-fav-main small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.42; }
+    .place-fav-main b { font-size: 16px; font-weight: 600; color: #111827; }
+    .place-fav-main small { font-size: 13px; color: #7b8190; }
+    .place-fav-go { flex: 0 0 auto; display: flex; gap: 6px; }
+    .place-fav-go button { display: grid; place-items: center; height: 36px; min-width: 40px; padding: 0 10px; border: none; border-radius: 9px; background: #f1f3f6; color: #374151; font: inherit; font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .place-fav-go .btn-depart { background: #e3f2fd; color: #1565c0; }
+    .place-fav-go .btn-arrive { background: #e8f5e9; color: #2e7d32; }
+    .place-fav-go .trash { background: #fdecec; color: #dc2626; }
+    .place-fav-go svg { display: block; width: 18px; height: 18px; }
+    .place-fav-link { display: flex; align-items: center; justify-content: space-between; box-sizing: border-box; width: calc(100% - 32px); min-height: 50px; margin: 14px 16px; padding: 0 16px; border: none; border-radius: 12px; background: #f6f7f9; color: #374151; font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; }
+    .place-fav-empty { padding: 64px 34px 40px; text-align: center; }
+    .place-fav-empty i { display: grid; place-items: center; width: 72px; height: 72px; margin: 0 auto 18px; border-radius: 50%; background: rgba(240, 80, 110, .1); color: #f0506e; }
+    .place-fav-empty i svg { width: 38px; height: 38px; }
+    .place-fav-empty b { display: block; margin-bottom: 8px; font-size: 18px; color: #111827; }
+    .place-fav-empty p { margin: 0; font-size: 14px; line-height: 1.55; color: #6b7280; word-break: keep-all; }
+    .place-fav-empty button { height: 48px; margin-top: 22px; padding: 0 34px; border: none; border-radius: 12px; background: #1428A0; color: #fff; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+    .place-fav-tip { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: #f6f7f9; }
+    .place-fav-tip i { flex: 0 0 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: #f0506e; color: #fff; }
+    .place-fav-tip i svg { width: 19px; height: 19px; }
+    .place-fav-tip span { min-width: 0; }
+    .place-fav-tip b, .place-fav-tip small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .place-fav-tip b { font-size: 15px; color: #111827; }
+    .place-fav-tip small { font-size: 12.5px; color: #7b8190; }
+    /* The menu's window with its two lists. */
+    .route-favorites-modal.with-places { height: min(78vh, 720px); }
+    .route-favorites-modal.with-places .route-favorites-header { padding: 16px 18px 8px 20px; border-bottom: 0; }
+    .route-favorites-modal.with-places .route-favorites-title { font-size: 20px; }
+    .route-favorites-modal.with-places .route-favorites-close { border: none; font-size: 26px; }
+    .route-favorites-modal.with-places .route-favorites-body { padding: 4px 16px 18px; }
+    .route-favorites-modal.with-places .route-favorites-body.places { display: block; padding: 0 0 18px; }
+    .route-favorite-item .place-fav-go button { height: 34px; }
+    .route-favorite-item.editing { cursor: default; }
+    @media (max-width: 768px) {
+      .route-favorites-modal.with-places { top: 12px; height: auto; max-height: none; border: none; border-radius: 20px 20px 0 0; }
+      .route-favorites-modal.with-places .route-favorites-header { padding-top: 24px; }
+      .route-favorites-modal.with-places::before { content: ''; position: absolute; top: 9px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: #d8dbe0; }
+      .route-favorites-modal.with-places .route-favorites-body { padding-bottom: calc(env(safe-area-inset-bottom) + 18px); overscroll-behavior: contain; }
+    }
     /* Board (switch: board). The speech-bubble button sits above the stops button. On a PC
        the board is a panel to the right of the map, as wide as the result panel; on a phone
        it is a layer over the whole screen. */
@@ -6582,6 +6753,7 @@
     html[data-sg-early~="notif"] .notice-open-btn svg { display: none; }
     html[data-sg-early~="notif"] .notice-open-btn .notif-bell-icon { display: block; }
     html[data-sg-early~="board"] .btn-map-board[hidden]:not(.shared-route-hidden),
+    html[data-sg-early~="favs"] .btn-map-fav[hidden]:not(.shared-route-hidden),
     html[data-sg-early~="stops"] .btn-map-stops[hidden]:not(.shared-route-hidden) { display: flex !important; }
     .sg-early-pending { opacity: .6; }
     /* Switch early_flag_ui: <html data-sg-early-text> keeps the site, departure and sheet-title
@@ -9925,6 +10097,19 @@
       }
       body.route-steps-list .route-distance-trigger,
       body.route-steps-list .route-distance-popover { display: none !important; }
+      /* The site's stops: a sheet drawn all the way up (as .route-line-sheet looks), however few there are or are left
+         by a search. A strip of the dark ground stays above it. */
+      body.route-steps-list .endpoint-picker-modal {
+        top: 12px; max-height: none; border-radius: 20px 20px 0 0; box-shadow: none;
+        transition: transform .2s ease; animation: route-steps-sheet-up .26s cubic-bezier(.22, .8, .3, 1);
+      }
+      body.route-steps-list .endpoint-picker-modal.modal-pull-dragging { transition: none; }
+      body.route-steps-list .endpoint-picker-backdrop { background: rgba(0, 0, 0, 0.5); animation: route-steps-dim-in .24s ease; }
+      body.route-steps-list .endpoint-picker-title-row { position: relative; padding: 24px 16px 12px; }
+      body.route-steps-list .endpoint-picker-title-row::before { content: ''; position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #d8dbe0; }
+      @keyframes route-steps-sheet-up { from { transform: translateY(100%); } }
+      @keyframes route-steps-dim-in { from { opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) { body.route-steps-list .endpoint-picker-modal, body.route-steps-list .endpoint-picker-backdrop { animation: none; transition: none; } }
       body.route-steps-list .route-options-wrap { padding: 0 0 20px; }
       body.route-steps-list .route-options-wrap > :not(.route-option-card) { margin-left: 18px; margin-right: 18px; }
       body.route-steps-list .route-options-wrap > :not(.route-option-card):first-child { margin-top: 12px; }
@@ -13559,6 +13744,9 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
               <span class="btn-map-board-dot" hidden></span>
             </button>
+            <button type="button" class="btn-map-fav" id="btnMapFav" title="즐겨찾기 보기" aria-label="즐겨찾기 보기" aria-pressed="false" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.75 14.705 9.232 20.755 10.111 16.377 14.378 17.41 20.403 12 17.559 6.59 20.403 7.623 14.378 3.245 10.111 9.295 9.232Z"/></svg>
+            </button>
             <button type="button" class="btn-map-stops" id="btnMapStops" title="정류장 보기" aria-label="정류장 보기" aria-pressed="false" hidden>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle class="map-stops-sign" cx="12" cy="9" r="8.1"/>
@@ -15424,6 +15612,8 @@
         var hideForSharedRoute = isSharedRouteMapActionSuppressed();
         if (btnMapLeaderboard) btnMapLeaderboard.classList.toggle('shared-route-hidden', hideForSharedRoute);
         if (btnMapStops) btnMapStops.classList.toggle('shared-route-hidden', hideForSharedRoute);
+        if (btnMapFav) btnMapFav.classList.toggle('shared-route-hidden', hideForSharedRoute);
+        syncPlaceFavPins();
         if (btnMapBoard) btnMapBoard.classList.toggle('shared-route-hidden', hideForSharedRoute);
         if (hideForSharedRoute && board.open) closeBoard({ remember: false });
         if (hideForSharedRoute && mapStops.active) exitMapStops({ redraw: false });
@@ -16396,6 +16586,7 @@
         });
 
         updateIssueNicknameUi();
+        syncPlaceFavs();
       }
 
       function refreshAuthState() {
@@ -17105,7 +17296,7 @@
         Object.keys(corpAuthModal.forms).forEach(function(key) {
           Array.prototype.forEach.call(corpAuthModal.forms[key].querySelectorAll('input[type="password"]'), function(input) { input.value = ''; });
         });
-        if (dismissed) boardClearIntent();
+        if (dismissed) { boardClearIntent(); clearPlaceFavIntent(); }
       }
 
       function corpBusy(view, on) {
@@ -17764,9 +17955,10 @@
         return favoriteLoginPromptModal;
       }
 
-      // Closed without choosing a login: the board forgets which post was waiting.
+      // Closed without choosing a login: the board forgets which post was waiting, the star which place.
       function dismissFavoriteLoginPromptModal() {
         boardClearIntent();
+        clearPlaceFavIntent();
         closeFavoriteLoginPromptModal();
       }
 
@@ -17777,6 +17969,9 @@
         var words = (options && typeof options.title === 'string') ? options : {};
         if (modalRef.title) modalRef.title.textContent = words.title || '로그인하기';
         if (modalRef.body) modalRef.body.textContent = words.body || '로그인하고 더 많은 기능을 만나보세요!';
+        var tip = modalRef.modal.querySelector('.place-fav-tip');   // the place that will be saved
+        if (tip) tip.parentNode.removeChild(tip);
+        if (words.place && modalRef.body) modalRef.body.insertAdjacentHTML('afterend', '<div class="place-fav-tip">' + placeFavLoginTipHtml(words.place) + '</div>');
         modalRef.backdrop.classList.add('show');
         modalRef.backdrop.setAttribute('aria-hidden', 'false');
       }
@@ -18387,7 +18582,8 @@
         row.className = 'home-restaurant-row home-recent-search-row';
         row.setAttribute('role', 'button');
         row.setAttribute('tabindex', '0');
-        row.setAttribute('aria-label', String(recent.title || recent.place_name || '최근 검색') + ' 조건으로 노선 검색');
+        var recentFav = placeFavOfHistory(recent), recentName = recentFav ? placeFavName(recentFav) : String(recent.title || recent.place_name || '최근 검색');
+        row.setAttribute('aria-label', recentName + ' 조건으로 노선 검색');
 
         var body = document.createElement('div');
         body.className = 'home-rank-body';
@@ -18397,7 +18593,8 @@
 
         var title = document.createElement('div');
         title.className = 'home-favorite-title';
-        title.textContent = String(recent.title || recent.place_name || '최근 검색');
+        title.textContent = recentName;
+        if (recentFav) title.insertAdjacentHTML('afterbegin', getRouteFavoriteIconHtml(true));
         topLine.appendChild(title);
 
         var badgeInfo = getFavoriteBadgeInfo({ direction: recent.direction });
@@ -19150,7 +19347,14 @@
         var modalRef = ensureRouteFavoritesModal();
         var body = modalRef && modalRef.body;
         if (!body) return;
+        var withPlaces = placeFavOn(), editing = withPlaces && placeFav.menuEdit, bodyTop = body.scrollTop;
+        syncRouteFavoritesModalTabs(modalRef);
         body.innerHTML = '';
+        if (withPlaces && (placeFav.menuTab === 'place' || !authState.logged_in)) {
+          appendPlaceFavRows(body, editing);
+          body.scrollTop = bodyTop;
+          return;
+        }
 
         if (!authState.logged_in) {
           var loginCard = document.createElement('div');
@@ -19210,14 +19414,15 @@
               deleteRouteFavoriteEntry(favorite.route_id, favoriteBtn, favorite.route_uuid);
             }
           });
-          nameRow.appendChild(favoriteBtn);
+          if (!editing) nameRow.appendChild(favoriteBtn);
 
-          var name = document.createElement('div');
+          var name = document.createElement('div'), ownName = withPlaces && favorite.custom_name ? String(favorite.custom_name) : '';
           name.className = 'route-favorite-name';
-          name.textContent = String(favorite.route_name || '노선');
+          name.textContent = ownName || String(favorite.route_name || '노선');
           nameRow.appendChild(name);
+          if (editing) nameRow.appendChild(buildRouteFavoriteEditButtons(favorite, name.textContent, favoriteBtn));
 
-          getRouteFavoriteBadgeInfos(favorite).forEach(function(badgeInfo) {
+          (editing ? [] : getRouteFavoriteBadgeInfos(favorite)).forEach(function(badgeInfo) {
             var badge = document.createElement('span');
             badge.className = 'home-favorite-badge ' + badgeInfo.className;
             badge.textContent = badgeInfo.label;
@@ -19228,7 +19433,7 @@
 
           var summary = document.createElement('div');
           summary.className = 'route-favorite-summary';
-          summary.textContent = buildFavoriteMetaText(favorite);
+          summary.textContent = (ownName ? String(favorite.route_name || '노선') + ' · ' : '') + buildFavoriteMetaText(favorite);
           main.appendChild(summary);
 
           var detail = document.createElement('div');
@@ -19248,8 +19453,11 @@
 
           infoRow.appendChild(main);
           row.appendChild(infoRow);
-          if (favorite.available !== false) {
+          if (editing) {
+            row.classList.add('editing');
+          } else if (favorite.available !== false) {
             row.addEventListener('click', function() {
+              if (withPlaces) closeMobileSearchScreen();   // opened from its list of places
               if (favorite.favorite_kind === 'shuttle_transfer') {
                 openTransferFavoriteRoute(favorite.favorite_id, { source: 'modal' });
               } else {
@@ -19259,6 +19467,35 @@
           }
           body.appendChild(row);
         });
+        if (withPlaces) body.scrollTop = bodyTop;
+      }
+      // place_favorites: the window holds the saved places and the saved routes, each under its tab, and 편집.
+      function syncRouteFavoritesModalTabs(modalRef) {
+        var old = modalRef.modal.querySelector('.place-fav-bar'), places = placeFav.menuTab === 'place';
+        if (old) old.parentNode.removeChild(old);
+        modalRef.modal.classList.toggle('with-places', placeFavOn());
+        modalRef.body.classList.toggle('places', placeFavOn() && (places || !authState.logged_in));
+        if (!placeFavOn() || !authState.logged_in) return;
+        var routes = Array.isArray(routeFavoritesModalItems) ? routeFavoritesModalItems.length : 0;
+        modalRef.modal.insertBefore(buildPlaceFavBar(
+          [['place', '장소' + (placeFav.loadedAt ? ' ' + placeFav.items.length : '')], ['route', '노선' + (routeFavoritesModalLoading && !routes ? '' : ' ' + routes)]],
+          placeFav.menuTab, placeFav.menuEdit, function(tab) {
+            placeFav.menuTab = tab;
+            placeFav.menuEdit = false;
+            renderRouteFavoritesModalBody();
+            modalRef.body.scrollTop = 0;
+          }, (places ? placeFav.items.length : routes) ? function() {
+            placeFav.menuEdit = !placeFav.menuEdit;
+            renderRouteFavoritesModalBody();
+          } : null), modalRef.body);
+      }
+      function buildRouteFavoriteEditButtons(favorite, name, removeButton) {
+        var box = document.createElement('span');
+        box.className = 'place-fav-go';
+        box.innerHTML = '<button type="button" class="pencil" aria-label="' + escapeAttr(name) + ' 이름 변경">' + PLACE_FAV_SVG.pencil + '</button><button type="button" class="trash" aria-label="' + escapeAttr(name) + ' 삭제">' + PLACE_FAV_SVG.trash + '</button>';
+        box.firstChild.addEventListener('click', function() { openPlaceFavNameSheet({ route: favorite }); });
+        box.lastChild.addEventListener('click', function() { removeButton.click(); });
+        return box;
       }
 
       function closeRouteFavoritesModal() {
@@ -19282,21 +19519,11 @@
 
         routeFavoritesModalLoading = true;
         renderRouteFavoritesModalBody();
-        return Promise.all([
-          fetchJson(API_BASE + '/api/me/route-favorites'),
-          fetchJson(API_BASE + '/api/me/transfer-favorites')
-        ])
-          .then(function(results) {
-            var routeResult = results[0];
-            var transferResult = results[1];
-            if (!routeResult.ok) throw new Error(routeResult.data && routeResult.data.error || '즐겨찾기를 불러오지 못했습니다.');
-            if (!transferResult.ok) throw new Error(transferResult.data && transferResult.data.error || '환승 즐겨찾기를 불러오지 못했습니다.');
-            var routeItems = Array.isArray(routeResult.data && routeResult.data.items) ? routeResult.data.items : [];
-            var transferItems = Array.isArray(transferResult.data && transferResult.data.items) ? transferResult.data.items : [];
-            routeFavoritesModalItems = routeItems.concat(transferItems).sort(function(a, b) {
-              return String(b && b.favorited_at || '').localeCompare(String(a && a.favorited_at || ''));
-            });
-            return routeFavoritesModalItems;
+        return fetchRouteFavoriteItems()
+          .then(function(items) {
+            routeFavoritesModalItems = items;
+            placeFav.routesAskedAt = Date.now();
+            return items;
           })
           .catch(function(err) {
             routeFavoritesModalItems = [];
@@ -19308,10 +19535,30 @@
             renderRouteFavoritesModalBody();
           });
       }
+      function fetchRouteFavoriteItems() {
+        return Promise.all([
+          fetchJson(API_BASE + '/api/me/route-favorites'),
+          fetchJson(API_BASE + '/api/me/transfer-favorites')
+        ])
+          .then(function(results) {
+            var routeResult = results[0];
+            var transferResult = results[1];
+            if (!routeResult.ok) throw new Error(routeResult.data && routeResult.data.error || '즐겨찾기를 불러오지 못했습니다.');
+            if (!transferResult.ok) throw new Error(transferResult.data && transferResult.data.error || '환승 즐겨찾기를 불러오지 못했습니다.');
+            var routeItems = Array.isArray(routeResult.data && routeResult.data.items) ? routeResult.data.items : [];
+            var transferItems = Array.isArray(transferResult.data && transferResult.data.items) ? transferResult.data.items : [];
+            return routeItems.concat(transferItems).sort(function(a, b) {
+              return String(b && b.favorited_at || '').localeCompare(String(a && a.favorited_at || ''));
+            });
+          });
+      }
 
-      function openRouteFavoritesModal() {
+      function openRouteFavoritesModal(tab) {
         var modalRef = ensureRouteFavoritesModal();
         if (!modalRef || !modalRef.backdrop) return;
+        placeFav.menuTab = tab || 'place';
+        placeFav.menuEdit = false;
+        if (placeFavOn() && placeFavLoggedIn()) loadPlaceFavs(PLACE_FAV_STALE_MS).catch(function() {});
         modalRef.backdrop.classList.add('show');
         if (modalRef.modal) modalRef.modal.classList.add('show');
         modalRef.backdrop.setAttribute('aria-hidden', 'false');
@@ -19731,6 +19978,7 @@
         }
         document.body.classList.add('search-screen-open');
         placeHistoryPopover.classList.add('screen');
+        resetPlaceFavScreen();
         syncSearchBackButton();
         keepMobileSearchScreenAtTop();
       }
@@ -19888,9 +20136,165 @@
         schedulePlaceHistorySync(PLACE_HISTORY_SYNC_DELAY_MS);
       }
 
+      // ── The search screen's list: keywords and routes together ──
+      // The keywords (historyItems) and the routes of the home's 최근 검색, the latest first. The routes are
+      // asked anew each time the screen opens; until they are here, those the home shows stand in, and they are
+      // what a server without the list leaves (they have no x then).
+      var routeHistory = { items: [], key: null, own: false, serial: 0, holding: false };
+      var PLACE_HISTORY_GLASS_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5 21 21"></path></svg>';
+      var PLACE_HISTORY_ARROW_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17M14 6l6 6-6 6"></path></svg>';
+      var PLACE_HISTORY_X_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l16 16M20 4 4 20"></path></svg>';
+      function formatSearchHistoryDay(isoString) {
+        var dt = new Date(isoString || '');
+        return isNaN(dt.getTime()) ? '' : pad2(dt.getMonth() + 1) + '.' + pad2(dt.getDate()) + '.';
+      }
+      function searchHistoryLines() {
+        var lines = historyItems.map(function(item) { return { keyword: true, item: item, at: getPlaceHistoryTimestampMs(item.searched_at) }; });
+        // More keywords come with the scroll: a route older than the last one here waits for them.
+        var from = authState.logged_in && historyHasMore && lines.length ? lines[lines.length - 1].at : 0;
+        routeHistory.items.forEach(function(item) {
+          var at = getPlaceHistoryTimestampMs(item.searched_at);
+          if (at >= from) lines.push({ keyword: false, item: item, at: at });
+        });
+        return lines.map(function(line, i) { line.i = i; return line; }).sort(function(a, b) { return b.at - a.at || a.i - b.i; });
+      }
+      // The site's end of a route. With equal sites a route is searched again with the sites now selected.
+      function searchHistorySiteName(item) {
+        var ids = equalSitesEnabled() ? getActiveSiteIds() : (multiSiteEnabled() && normalizeContextSiteIds(item.site_ids, item.site_id)) || [item.site_id];
+        return ids.length > 1 ? shortSiteName(getSiteNameById(ids[0])) + ' 외 ' + (ids.length - 1) + '개' : getSiteNameById(ids[0]);
+      }
+      function buildSearchHistoryRow(line) {
+        var item = line.item, row = document.createElement('div');
+        row.className = 'place-history-item';
+        var name = line.keyword ? String(item.keyword || '') : String(item.title || item.place_name || '최근 검색');
+        // What the icon says: a keyword, a saved place, a stop, any other place (a bus for all with place_favorites off).
+        var fav = line.keyword ? null : placeFavOfHistory(item);
+        if (fav) name = placeFavName(fav);
+        var kind = line.keyword ? '' : fav ? ' fav' : placeFavOn() && item.place_kind === 'stop' ? ' stop' : '';
+        var html = '<span class="place-history-icon' + kind + '" aria-hidden="true">' + (line.keyword ? PLACE_HISTORY_GLASS_SVG : fav ? getRouteFavoriteIconHtml(true)
+          : kind ? PLACE_FAV_SVG.stop : !placeFavOn() ? ROUTE_LINE_BUS_SVG : name === PLACE_FAV_POINT_NAME ? PLACE_FAV_SVG.point : PLACE_FAV_SVG.place) + '</span>';
+        if (line.keyword) {
+          html += '<span class="place-history-keyword">' + escapeHtml(name) + '</span>';
+        } else {
+          // From where, then to where: the place in black, the site in grey.
+          var ends = ['<span>' + escapeHtml(name) + '</span>', '<span>' + escapeHtml(searchHistorySiteName(item)) + '</span>'];
+          var fromSite = String(item.direction || '').trim().toLowerCase() === 'arrive';
+          html += '<span class="place-history-route"><span class="place-history-end' + (fromSite ? ' site' : '') + '">' + ends[fromSite ? 1 : 0] + PLACE_HISTORY_ARROW_SVG + '</span>' +
+            '<span class="place-history-end' + (fromSite ? '' : ' site') + '">' + ends[fromSite ? 0 : 1] + '</span></span>';
+        }
+        html += '<span class="place-history-date">' + formatSearchHistoryDay(item.searched_at) + '</span>' +
+          (line.keyword || routeHistory.own
+            ? '<button type="button" class="place-history-delete" aria-label="' + escapeAttr(name) + ' 지우기">' + PLACE_HISTORY_X_SVG + '</button>'
+            : '<span class="place-history-delete-none"></span>');
+        row.innerHTML = html;
+        row.addEventListener('click', function() {
+          if (line.keyword) { searchPlaceHistoryKeyword(item); return; }
+          closeMobileSearchScreen();
+          replayRecentRouteSearch(item, 'search_screen');
+        });
+        var delBtn = row.querySelector('.place-history-delete');
+        if (delBtn) delBtn.addEventListener('click', function(evt) {
+          evt.preventDefault();
+          evt.stopPropagation();
+          if (line.keyword) deletePlaceHistoryItem(item); else deleteRouteHistoryItem(item);
+        });
+        return row;
+      }
+      function renderSearchScreenHistory() {
+        // The first time the keywords are waited for: the routes alone would move down when they come.
+        var waiting = routeHistory.holding && authState.logged_in && !historyItems.length && !historyLastLoadedAtMs;
+        var lines = waiting ? [] : searchHistoryLines(), scrollTop = placeHistoryPopover.scrollTop;
+        placeHistoryPopover.innerHTML = '';
+        if (placeFavOn()) {
+          placeHistoryPopover.appendChild(buildSearchScreenBar());
+          if (placeFav.tab === 'fav') { renderSearchScreenFavs(scrollTop); return; }
+        }
+        lines.forEach(function(line) { placeHistoryPopover.appendChild(buildSearchHistoryRow(line)); });
+        var text = lines.length ? (authState.logged_in ? '' : '로그인하면 검색한 장소도 함께 볼 수 있습니다.')
+          : routeHistory.holding ? ''   // still on their way
+          : authState.logged_in ? '최근 검색이 없습니다.' : '로그인하면 사업장의 기본값을 설정할 수 있고 검색 히스토리도 볼 수 있습니다.';
+        if (text) {
+          var note = document.createElement('div');
+          note.className = lines.length ? 'place-history-note' : 'place-history-empty';
+          note.textContent = text;
+          placeHistoryPopover.appendChild(note);
+        }
+        placeHistoryPopover.scrollTop = scrollTop;
+      }
+      function routeHistoryUrl(id) {
+        return API_BASE + '/api/me/history/recent-routes' + (id ? '/' + encodeURIComponent(String(id)) : '') +
+          '?site_id=' + encodeURIComponent(String(selectedSiteId || '')) + homeSiteIdsQuery() + (id ? '' : '&limit=20');
+      }
+      function loadRouteHistory() {
+        var serial = ++routeHistory.serial, key = [homeSiteKey(), authState.user && authState.user.id].join('|');
+        if (routeHistory.key !== key || !routeHistory.own) {   // other sites, or someone else's
+          routeHistory.key = key;
+          routeHistory.own = false;
+          routeHistory.items = homeRequestedSiteKey === homeSiteKey() && Array.isArray(recentSearchItems) ? recentSearchItems.slice() : [];
+        }
+        return fetchJson(routeHistoryUrl()).then(function(result) {
+          if (serial !== routeHistory.serial || !result.ok || !Array.isArray(result.data.items)) return;
+          routeHistory.items = result.data.items;
+          routeHistory.own = true;
+        }).catch(function() {});
+      }
+      function deleteRouteHistoryItem(item) {
+        fetchJson(routeHistoryUrl(item.id), { method: 'DELETE' }).then(function(result) {
+          if (!result.ok) return;
+          routeHistory.serial += 1;   // a list asked before this still has it
+          routeHistory.items = routeHistory.items.filter(function(other) { return other.id !== item.id; });
+          recentSearchItems = routeHistory.items.slice(0, 3);
+          if (mobileSearchScreen.open) renderSearchScreenHistory();
+          refreshIdleFavoritesPanelIfVisible();
+        }).catch(function() {});
+      }
+      // Drawn at once with what is known, then once more when both lists are here (or the slower one is late):
+      // lines that come in one after the other would move under the finger.
+      function openSearchScreenHistory() {
+        var keywords = historyItems.length === 0 || !historyLastLoadedAtMs || (Date.now() - historyLastLoadedAtMs) >= PLACE_HISTORY_REFRESH_INTERVAL_MS ||
+          historyItems.some(isOptimisticPlaceHistoryItem);
+        routeHistory.holding = true;
+        var waits = [loadRouteHistory()];
+        if (authState.logged_in && keywords) waits.push(loadPlaceHistory(true, { keepExistingOnReset: historyItems.length > 0 }));
+        renderSearchScreenHistory();
+        var done = function() {
+          routeHistory.holding = false;
+          if (mobileSearchScreen.open) renderSearchScreenHistory();
+        };
+        var late = setTimeout(done, 1000);
+        Promise.all(waits).then(function() { clearTimeout(late); done(); });
+      }
+
+      function searchPlaceHistoryKeyword(item) {
+        if (!historyOpenInput) return;
+        historyOpenInput.value = String(item.keyword || '');
+        if (searchInput && historyOpenInput !== searchInput) searchInput.value = historyOpenInput.value;
+        // The search screen closes in doSearch, once the keyword is read from its box.
+        if (!mobileSearchScreen.open) closeHistoryPopover();
+        doSearch();
+      }
+      function deletePlaceHistoryItem(item) {
+        var id = String(item.id);
+        var drop = function() {
+          historyItems = historyItems.filter(function(hist) { return String(hist.id) !== id; });
+          if (mobileSearchScreen.open) renderSearchScreenHistory(); else renderPlaceHistory();
+        };
+        if (isOptimisticPlaceHistoryItem(item) || id.indexOf('local-') === 0) { drop(); return; }
+        fetch(API_BASE + '/api/me/history/place-search/' + encodeURIComponent(id), {
+          method: 'DELETE'
+        }).then(function(r) {
+          if (!r.ok) throw new Error('delete failed');
+          drop();
+        }).catch(function() {});
+      }
+
       function renderPlaceHistory() {
         if (!placeHistoryPopover) return;
         historyItems = pruneOptimisticPlaceHistory(historyItems);
+        if (mobileSearchScreen.open) {
+          if (!routeHistory.holding) renderSearchScreenHistory();
+          return;
+        }
         placeHistoryPopover.innerHTML = '';
         if (!historyItems || historyItems.length === 0) {
           var emptyEl = document.createElement('div');
@@ -19911,36 +20315,15 @@
           var delBtn = document.createElement('button');
           delBtn.type = 'button';
           delBtn.className = 'place-history-delete';
-          delBtn.setAttribute('data-id', String(item.id));
           delBtn.textContent = '×';
           row.appendChild(keywordEl);
           row.appendChild(dateEl);
           row.appendChild(delBtn);
-          row.addEventListener('click', function() {
-            if (!historyOpenInput) return;
-            historyOpenInput.value = String(item.keyword || '');
-            if (searchInput && historyOpenInput !== searchInput) searchInput.value = historyOpenInput.value;
-            // The search screen closes in doSearch, once the keyword is read from its box.
-            if (!mobileSearchScreen.open) closeHistoryPopover();
-            doSearch();
-          });
+          row.addEventListener('click', function() { searchPlaceHistoryKeyword(item); });
           delBtn.addEventListener('click', function(evt) {
             evt.preventDefault();
             evt.stopPropagation();
-            var id = this.getAttribute('data-id');
-            if (!id) return;
-            if (isOptimisticPlaceHistoryItem(item) || String(id).indexOf('local-') === 0) {
-              historyItems = historyItems.filter(function(hist) { return String(hist.id) !== String(id); });
-              renderPlaceHistory();
-              return;
-            }
-            fetch(API_BASE + '/api/me/history/place-search/' + encodeURIComponent(id), {
-              method: 'DELETE'
-            }).then(function(r) {
-              if (!r.ok) throw new Error('delete failed');
-              historyItems = historyItems.filter(function(hist) { return String(hist.id) !== String(id); });
-              renderPlaceHistory();
-            }).catch(function() {});
+            deletePlaceHistoryItem(item);
           });
           placeHistoryPopover.appendChild(row);
         });
@@ -20002,6 +20385,7 @@
         positionHistoryPopover();
         placeHistoryPopover.classList.add('show');
         historyItems = pruneOptimisticPlaceHistory(historyItems);
+        if (mobileSearchScreen.open) { openSearchScreenHistory(); return; }
         renderPlaceHistory();
         if (!authState.logged_in) return;
         if (historyItems.length === 0) {
@@ -20069,6 +20453,7 @@
       if (placeHistoryPopover) {
         placeHistoryPopover.addEventListener('scroll', function() {
           if (historyLoading || !historyHasMore) return;
+          if (mobileSearchScreen.open && placeFavOn() && placeFav.tab === 'fav') return;
           if ((placeHistoryPopover.scrollTop + placeHistoryPopover.clientHeight + 20) >= placeHistoryPopover.scrollHeight) {
             loadPlaceHistory(false);
           }
@@ -20877,13 +21262,15 @@
           });
       }
 
-      function replayRecentRouteSearch(item) {
+      function replayRecentRouteSearch(item, surface) {
         var recent = item || {};
         var direction = String(recent.direction || 'depart').trim().toLowerCase() === 'arrive' ? 'arrive' : 'depart';
         var selectedNames = Array.isArray(recent.selected_endpoints) ? recent.selected_endpoints : [];
         var siteId = String(recent.site_id || selectedSiteId || '').trim();
         var dayType = String(recent.day_type || selectedDayType || 'weekday').trim() || 'weekday';
-        var placeSource = String(recent.source || '').trim().toLowerCase() === 'map' ? 'map' : 'search';
+        var recentSource = String(recent.source || '').trim().toLowerCase();
+        // From a saved place, the place itself says which it was: a stop and a picked spot are the map's.
+        var placeSource = recentSource === 'map' || (recentSource === 'place_favorite' && (recent.place_kind === 'stop' || recent.place_name === PLACE_FAV_POINT_NAME)) ? 'map' : 'search';
         var context = {
           site_id: siteId,
           site_ids: Array.isArray(recent.site_ids) && !equalSitesEnabled() ? recent.site_ids : null,
@@ -20921,7 +21308,8 @@
             category_name: String(recent.category_name || ''),
             category_group_code: String(recent.category_group_code || ''),
             category_group_name: String(recent.category_group_name || ''),
-            place_selection_token: String(recent.place_selection_token || '')
+            place_selection_token: String(recent.place_selection_token || ''),
+            _stop: placeFavOn() && recent.place_kind === 'stop'
           }
         };
         trackAnalyticsEvent('sg_recent_search_click', Object.assign(
@@ -20936,7 +21324,7 @@
             max_distance_km: context.max_distance_km,
             endpoint_count_bucket: analyticsCountBucket(selectedNames.length)
           }),
-          { surface: 'home_recent' }
+          { surface: surface || 'home_recent' }
         ));
         renderRouteSearchLoadingState(context.place_name, direction === 'depart', isMobile(), {
           timeBasis: context.time_basis,
@@ -21664,9 +22052,24 @@
         if (routeBottomEndpointTrigger) routeBottomEndpointTrigger.setAttribute('aria-expanded', 'true');
       }
 
+      // place_favorites: a saved place goes by the user's own name here; the search itself has the place's.
+      function routeModeShownName() {
+        return shownRoutePlaceName(routeModePlaceName) || '선택한 위치';
+      }
+      // name: the place of the routes on the screen, or one of a trip's points (last: the trip's last one, which is
+      // the place on the way there). Only for what is drawn: the trip's own data is shared as it is. A shared trip
+      // keeps the name it was sent with.
+      function shownRoutePlaceName(name) {
+        var own = !sharedRouteState.active && lastPlace && lastPlace.place_name;
+        var fav = own && (name === own || name === formatRouteDisplayPlaceName(own, lastPlace.address_name)) ? placeFavOf(lastPlace) : null;
+        return fav ? placeFavName(fav) : name;
+      }
+      function shownTripPointName(name, index, last) {
+        return index === (currentIsDepart ? 0 : last) ? shownRoutePlaceName(name) : name;
+      }
       function updateRouteModeHeader() {
         if (!routeModeHeader) return;
-        var placeText = routeModePlaceName || '선택한 위치';
+        var placeText = routeModeShownName();
         if (routeTopPlaceLabel && document.activeElement !== routeTopPlaceLabel) routeTopPlaceLabel.value = placeText;
         if (routeBottomPlaceLabel && document.activeElement !== routeBottomPlaceLabel) routeBottomPlaceLabel.value = placeText;
         var placeIsStop = !!(lastPlace && lastPlace._stop);
@@ -21708,7 +22111,7 @@
         if (!routeModeDirection) return;
         if (openSearchScreenFromRoutes()) return;
         openPlaceHistoryForInput(target);
-        var placeText = String(routeModePlaceName || '선택한 위치').trim();
+        var placeText = String(routeModeShownName()).trim();
         var currentText = String(target.value || '').trim();
         if (currentText === placeText || currentText === '선택한 위치') {
           target.value = '';
@@ -21724,7 +22127,7 @@
           closeHistoryPopover();
         }, 120);
         if (!routeModeDirection || routePlaceInputSubmitting) return;
-        target.value = routeModePlaceName || '선택한 위치';
+        target.value = routeModeShownName();
       }
 
       function setRouteMode(active, direction, placeName) {
@@ -25687,6 +26090,7 @@
           syncRouteTripZoom();
           armZoomLiveOverlays();
           if (mapStops.active) scheduleMapStopsRender(60);
+          layoutPlaceFavNames();
           refreshBubbleOverlayPosition();
           refreshCurrentLocationOverlayPosition();
           refreshWalkTimeOverlayVisibility();
@@ -25748,6 +26152,8 @@
         }
         document.addEventListener('click', closeBubbleIfOutside);
         document.addEventListener('touchend', closeBubbleIfOutside, { passive: true });
+        drawPlaceFavPins();
+        if (placeFav.onMap) { var onMap = placeFav.onMap; placeFav.onMap = null; onMap(); }
       }
 
       function onMapTouchStart(e) {
@@ -25801,7 +26207,7 @@
         // #97: a stop pin or a group of stops (switch map_stops) — hand the tap to its click handler.
         // Without this the tap fell through to the end of this function and opened the
         // "선택한 위치" bubble of the tapped point instead of the stop.
-        var mapStopNode = touchTarget && touchTarget.closest('.map-stop-dot, .map-stop-cluster');
+        var mapStopNode = touchTarget && touchTarget.closest('.map-stop-dot, .map-stop-cluster, .place-fav-pin');
         if (mapStopNode) {
           e.preventDefault();
           mapClickIgnore = true;
@@ -26259,6 +26665,7 @@
         overlays = [];
         markerElements = [];
         hideHoverMarker();
+        schedulePlaceFavLayout();
       }
 
       function clearPlaceLabels() {
@@ -27163,6 +27570,7 @@
         overlays.push(overlay);
         markerElements.push(el);
         addPlaceLabel(pos, index);
+        schedulePlaceFavLayout();
         return pos;
       }
 
@@ -27330,6 +27738,7 @@
         if (Date.now() - bubbleOpenedAt < 200) return;
         if (bubbleOverlay.contains(e.target)) return;
         if (mapContainer && e.target && mapContainer.contains(e.target)) return;
+        if (e.target && e.target.closest && e.target.closest('.place-fav-layer')) return;   // naming the place of the bubble
         bubbleClosedByOutsideAt = Date.now();
         closeBubble();
         deselectPlace();
@@ -29181,9 +29590,9 @@
       // One request per selected site: every stop of the site, whatever the day and time. The
       // answer is kept for the session and by the browser (catalog version in the URL), so
       // moving the map or changing the day and time asks nothing.
-      function loadMapStopLists() {
+      function loadMapStopLists(siteIds) {
         var tasks = [];
-        getActiveSiteIds().forEach(function(siteId) {
+        (siteIds || getActiveSiteIds()).forEach(function(siteId) {
           var key = mapStopsListKey(siteId);
           if (mapStops.lists[key]) return;
           if (!mapStops.pending[key]) {
@@ -29272,6 +29681,7 @@
       }
       function addMapStopDot(item, showName) {
         var row = item.row;
+        if (placeFavCoversStop(row)) return;
         var key = item.siteId + ':' + row[0];
         var el = document.createElement('div');
         // An older server sends no kind: the pin stays blue.
@@ -29475,7 +29885,10 @@
         mapStopSheet.open = true;
         mapStopSheetName.textContent = String(row[3] || '정류장');
         // Under the name: the stop's site, by its whole name, when several sites are selected.
-        mapStopSheetSite.textContent = getActiveSiteIds().length >= 2 ? getSiteNameById(siteId) : '';
+        mapStopSheetSite.textContent = getActiveSiteIds().length >= 2 || getActiveSiteIds().indexOf(String(siteId)) < 0 ? getSiteNameById(siteId) : '';
+        mountPlaceFav(mapStopSheetHead, mapStopSheetClose, place, function(fav) {
+          mapStopSheetName.textContent = fav ? placeFavName(fav) : String(row[3] || '정류장');
+        });
         mapStopSheetEl.innerHTML = '';
         var tabs = document.createElement('div');
         tabs.className = 'bubble-stop-days';
@@ -29552,6 +29965,7 @@
         opts = opts || {};
         var place = makeMapStopPlace(row);
         if (!place) return;
+        place._siteId = String(siteId || '');
         blurActiveSearchInputs();
         if (mapStopSheetEnabled()) { showMapStopSheet(siteId, row, opts, place); return; }
         // showBubbleWithPlace closes the previous bubble first, which clears the old selection.
@@ -29948,7 +30362,8 @@
       }
       // Back with the stops showing: the open stop bubble closes first, then the stops go.
       function closeMapStopsLayer() {
-        if (!mapStops.active) return false;
+        // A saved stop's sheet opens without the stops on the map.
+        if (!mapStops.active) { if (!mapStopSheet.open) return false; dismissMapStopInfo(); return true; }
         if (mapStopBubbleOpen()) dismissMapStopInfo();
         else exitMapStops({ redraw: true });
         return true;
@@ -29966,6 +30381,762 @@
       });
       if (window.__SG_BOOT && window.__SG_BOOT.promise) window.__SG_BOOT.promise.then(syncMapStopsButton);
       syncMapStopsButton();
+
+      // ── Saved places (switch: place_favorites) ───────────────────────────────────────────
+      // A searched place, a stop or a spot picked on the map, kept with the account, under a name the user may
+      // give it. That name is only drawn (placeFavName): a search, a shared link, the rankings and the logs get
+      // the place's own name, so every place made here (placeFavPlace) keeps it. The list is asked for once a
+      // page and stays in memory: a home's spot must not be left on a shared PC.
+      var PLACE_FAV_SHOWN_KEY = 'sg_place_fav_shown';
+      var PLACE_FAV_INTENT_KEY = 'sg_place_fav_intent';
+      var PLACE_FAV_INTENT_MAX_AGE_MS = 10 * 60 * 1000;
+      var PLACE_FAV_STALE_MS = 5 * 60 * 1000;   // opened after this long, a list is asked for again (another device)
+      var PLACE_FAV_NAME_MAX = 20;
+      var PLACE_FAV_POINT_NAME = '선택한 위치';
+      var PLACE_FAV_SVG = {
+        pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13.5 6.5l4 4"></path></svg>',
+        trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7"></path></svg>',
+        place: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2.5a7 7 0 0 0-7 7c0 5 7 12 7 12s7-7 7-12a7 7 0 0 0-7-7zm0 9.6a2.6 2.6 0 1 1 0-5.2 2.6 2.6 0 0 1 0 5.2z"></path></svg>',
+        point: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"></circle><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"></circle><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"></path></svg>',
+        stop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="9" r="7.2"></circle><path d="M12 16.2v5M8.8 21.4h6.4"></path><text x="12" y="11.3" text-anchor="middle" font-size="6.2" font-weight="800" fill="currentColor" stroke="none">BUS</text></svg>'
+      };
+      var placeFav = {
+        who: null, items: [], index: {}, loadedAt: 0, loading: null, failed: false, serial: 0, busy: false,
+        shown: boardLsGet(PLACE_FAV_SHOWN_KEY) === '1', overlays: [], openSerial: 0, onMap: null,
+        intent: null, toastTimer: null, toastAction: null, sheet: null,
+        tab: 'recent', edit: false, barAway: false, barTop: 0, menuTab: 'place', menuEdit: false, routesAskedAt: 0
+      };
+      var btnMapFav = document.getElementById('btnMapFav');
+
+      function placeFavOn() { return !!(window.__SG_FLAGS && window.__SG_FLAGS.place_favorites); }
+      function placeFavLoggedIn() { return !!(authState && authState.logged_in && authState.user); }
+      function placeFavText(value) { return String(value || '').replace(/\s+/g, ' ').trim(); }
+
+      // ── which saved place a place is ──
+      // By the map service's id, else by its own name and spot. The history keeps a spot to about a metre only.
+      function placeFavMatch(name, placeId, lat, lng) {
+        if (!placeFav || !placeFavOn() || !placeFav.items.length) return null;
+        var id = String(placeId || ''), byId = id && placeFav.index['k:' + id];
+        if (byId) return byId[0];
+        return (placeFav.index['n:' + placeFavText(name)] || []).filter(function(fav) {
+          return !(id && fav.place_id) && Math.abs(fav.lat - Number(lat)) < 3e-5 && Math.abs(fav.lng - Number(lng)) < 3e-5;
+        })[0] || null;
+      }
+      function placeFavOf(place) {
+        return place ? placeFavMatch(place.place_name || place.name, place.place_id || place.id, readRoutePlaceLat(place), readRoutePlaceLng(place)) : null;
+      }
+      function placeFavOfHistory(item) {
+        return placeFavMatch(item.place_name || item.title, item.place_id, item.lat, item.lng);
+      }
+      // What to call it on the user's own screens. A picked spot without a name goes by its address.
+      function placeFavName(fav) {
+        if (fav.custom_name) return fav.custom_name;
+        var parts = fav.kind === 'point' ? placeFavText(fav.address_name || fav.road_address_name).split(' ') : [];
+        return parts.length > 1 ? parts.slice(-2).join(' ') : fav.place_name;
+      }
+      function placeFavAddress(fav) { return placeFavText(fav.address_name || fav.road_address_name).replace(/^\S+ /, ''); }
+      function placeFavDetail(fav) {
+        if (fav.kind === 'stop') return '정류장' + (fav.custom_name ? ' · ' + fav.place_name : fav.site_id ? ' · ' + shortSiteName(getSiteNameById(fav.site_id)) : '');
+        if (fav.kind === 'point') return placeFavAddress(fav) || '지도에서 선택한 위치';
+        return fav.custom_name ? fav.place_name : placeFavAddress(fav);
+      }
+      // The place to search with or to show, from a saved one (or from one waiting to be saved).
+      function placeFavPlace(fav) {
+        var source = fav.kind === 'place' ? 'search' : 'map';
+        var place = normalizeRoutePlace(Object.assign({}, fav, { id: '', _stop: fav.kind === 'stop' }), { placeSource: source, placeName: fav.place_name });
+        if (place && fav.kind === 'stop') place._siteId = String(fav.site_id || '');
+        return place;
+      }
+      function placeFavFields(place) {
+        var fields = { kind: place._stop ? 'stop' : place.place_name === PLACE_FAV_POINT_NAME ? 'point' : 'place',
+          place_name: String(place.place_name || ''), lat: readRoutePlaceLat(place), lng: readRoutePlaceLng(place), place_id: String(place.place_id || place.id || '') };
+        ['address_name', 'road_address_name', 'category_name', 'category_group_code', 'category_group_name'].forEach(function(key) { fields[key] = String(place[key] || ''); });
+        if (fields.kind === 'stop') fields.site_id = String(place._siteId || selectedSiteId || '');
+        return fields;
+      }
+      // "stop" goes along with a search for a stop: 최근 검색 then knows it was one.
+      function placeKindOf(place) { return placeFavOn() && place && place._stop ? 'stop' : ''; }
+
+      // ── the list ──
+      function placeFavApi(path, method, body) {
+        var init = { method: method || 'GET' };
+        if (body) { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(body); }
+        return fetchJson(API_BASE + '/api/me/' + path, init).catch(function() { return { ok: false, status: 0, data: {} }; }).then(function(result) {
+          if (result.ok) return result.data;
+          var err = new Error(result.status && result.data.error || '연결이 원활하지 않습니다. 잠시 후 다시 시도해 주세요.');
+          err.status = result.status;
+          throw err;
+        });
+      }
+      function setPlaceFavItems(items) {
+        var any = placeFav.items.length || items.length;
+        placeFav.items = items.slice().sort(function(a, b) { return String(b.favorited_at).localeCompare(String(a.favorited_at)) || b.id - a.id; });
+        placeFav.index = {};
+        placeFav.items.forEach(function(fav) {
+          ['n:' + placeFavText(fav.place_name)].concat(fav.place_id ? ['k:' + fav.place_id] : []).forEach(function(key) {
+            (placeFav.index[key] = placeFav.index[key] || []).push(fav);
+          });
+        });
+        refreshPlaceFavViews(any);
+      }
+      function loadPlaceFavs(maxAgeMs) {
+        if (placeFav.loadedAt && !(maxAgeMs && Date.now() - placeFav.loadedAt > maxAgeMs)) return Promise.resolve();
+        if (placeFav.loading) return placeFav.loading;
+        var serial = placeFav.serial, task = placeFavApi('place-favorites');
+        placeFav.loading = task.then(function(data) {
+          if (serial !== placeFav.serial) return;
+          placeFav.loading = null;
+          placeFav.failed = false;
+          placeFav.loadedAt = Date.now();
+          setPlaceFavItems(Array.isArray(data.items) ? data.items : []);
+        }, function(err) {
+          if (serial === placeFav.serial) { placeFav.loading = null; placeFav.failed = !placeFav.loadedAt; refreshPlaceFavLists(); }
+          throw err;
+        });
+        return placeFav.loading;
+      }
+      // Whose list it is follows the login: at another one everything here starts over.
+      function syncPlaceFavs() {
+        if (!placeFav) return;   // called while the page is still being set up
+        var who = placeFavOn() && placeFavLoggedIn() ? String(authState.user.id) : '';
+        syncPlaceFavMapButton();
+        if (who === placeFav.who) return;
+        placeFav.who = who;
+        placeFav.serial += 1;
+        placeFav.loading = null;
+        placeFav.loadedAt = placeFav.routesAskedAt = 0;
+        placeFav.failed = placeFav.edit = placeFav.menuEdit = false;
+        closePlaceFavNameSheet();
+        if (placeFavOn()) routeFavoritesModalItems = [];
+        setPlaceFavItems([]);
+        if (who) loadPlaceFavs().then(resumePlaceFavIntent).catch(function() {});
+      }
+      function refreshPlaceFavLists() {
+        if (!placeFavOn()) return;
+        if (mobileSearchScreen.open) renderSearchScreenHistory();
+        if (routeFavoritesModal && routeFavoritesModal.backdrop.classList.contains('show')) renderRouteFavoritesModalBody();
+      }
+      function refreshPlaceFavViews(any) {
+        document.querySelectorAll('.place-fav-star').forEach(syncPlaceFavStar);
+        drawPlaceFavPins();
+        if (!placeFavOn()) return;
+        if (mapStops.active) scheduleMapStopsRender(0);
+        if (routeModeDirection) updateRouteModeHeader();
+        refreshPlaceFavLists();
+        if (any && Array.isArray(recentSearchItems) && recentSearchItems.length) refreshIdleFavoritesPanelIfVisible();
+      }
+
+      // ── the note at the bottom ──
+      function placeFavToast(message, label, action) {
+        var el = document.getElementById('placeFavToast');
+        if (!el) {
+          el = document.createElement('div');
+          el.id = 'placeFavToast';
+          el.className = 'place-fav-toast place-fav-layer';
+          el.setAttribute('role', 'status');
+          el.innerHTML = '<span></span><button type="button"></button>';
+          el.lastChild.addEventListener('click', function(e) {
+            e.stopPropagation();
+            var run = placeFav.toastAction;
+            hidePlaceFavToast();
+            if (run) run();
+          });
+          document.body.appendChild(el);
+        }
+        el.firstChild.textContent = message;
+        el.lastChild.textContent = label || '';
+        el.lastChild.hidden = !label;
+        el.lastChild.style.display = label ? '' : 'none';
+        placeFav.toastAction = action || null;
+        setPlaceFavToastHeight();
+        el.classList.add('show');
+        clearTimeout(placeFav.toastTimer);
+        placeFav.toastTimer = setTimeout(hidePlaceFavToast, label ? 6000 : 3200);
+      }
+      // Above the phone's sheet while that leaves it on the screen's lower half, else over its foot.
+      function setPlaceFavToastHeight() {
+        var el = document.getElementById('placeFavToast');
+        if (!el) return;
+        var bottom = 24, height = window.innerHeight, over = mobileSearchScreen.open || (routeFavoritesModal && routeFavoritesModal.backdrop.classList.contains('show'));
+        if (isMobile() && !over && resultsPanel) {
+          var top = resultsPanel.getBoundingClientRect().top;
+          if (top > height * 0.45 && top < height) bottom = height - top + 12;
+        }
+        el.style.bottom = Math.round(bottom) + 'px';
+      }
+      document.addEventListener('click', function() {   // the sheet under it may have opened, moved or gone
+        var el = document.getElementById('placeFavToast');
+        if (el && el.classList.contains('show')) setTimeout(setPlaceFavToastHeight, 350);
+      }, true);
+      function hidePlaceFavToast() {
+        var el = document.getElementById('placeFavToast');
+        clearTimeout(placeFav.toastTimer);
+        placeFav.toastAction = null;
+        if (el) el.classList.remove('show');
+      }
+      function placeFavFailed(err) { placeFavToast(err && err.message || '잠시 후 다시 시도해 주세요.'); }
+
+      // ── saving, taking off, naming ──
+      function savePlaceFav(fields) {
+        return placeFavApi('place-favorites', 'POST', fields).then(function(data) {
+          var fav = data.favorite;
+          placeFav.shown = true;   // the place just saved shows on the map
+          boardLsSet(PLACE_FAV_SHOWN_KEY, '1');
+          syncPlaceFavMapButton();
+          setPlaceFavItems(placeFav.items.filter(function(other) { return other.id !== fav.id; }).concat([fav]));
+          return fav;
+        });
+      }
+      function startPlaceFavSave(fields) {
+        // A picked spot has no name of its own: a list of "선택한 위치" would tell nothing apart.
+        if (fields.kind === 'point') { openPlaceFavNameSheet({ fields: fields }); return null; }
+        return savePlaceFav(fields).then(function(fav) {
+          placeFavToast('즐겨찾기에 저장했습니다.', '이름 변경', function() { openPlaceFavNameSheet({ fav: fav }); });
+        });
+      }
+      function removePlaceFav(fav) {
+        return placeFavApi('place-favorites/' + fav.id, 'DELETE').catch(function(err) {
+          if (err.status !== 404) throw err;   // taken off on another device already
+        }).then(function() {
+          setPlaceFavItems(placeFav.items.filter(function(other) { return other.id !== fav.id; }));
+          placeFavToast('즐겨찾기를 해제했습니다.', '되돌리기', function() { savePlaceFav(fav).catch(placeFavFailed); });
+        });
+      }
+      function tapPlaceFavStar(place) {
+        if (placeFav.busy) return;
+        if (!placeFavLoggedIn()) { promptPlaceFavLogin({ type: 'save', fields: placeFavFields(place) }); return; }
+        var run = function() {
+          var fav = placeFavOf(place);
+          return fav ? removePlaceFav(fav) : startPlaceFavSave(placeFavFields(place));
+        };
+        // Known already, the name sheet opens within the tap itself: an iPhone shows its keyboard only then.
+        var task = placeFav.loadedAt ? run() : loadPlaceFavs().then(run);
+        if (!task) return;
+        placeFav.busy = true;
+        task.catch(placeFavFailed).then(function() { placeFav.busy = false; });
+      }
+      function tapPlaceFavEdit(place) {
+        var fav = placeFavOf(place);
+        if (fav) openPlaceFavNameSheet({ fav: fav });
+      }
+
+      // The star and, once saved, the pencil next to a place's name. onShow draws the name.
+      function mountPlaceFav(head, before, place, onShow) {
+        if (!placeFavOn() || !head || !place) return;
+        head.querySelectorAll('.place-fav-btn').forEach(function(old) { old.parentNode.removeChild(old); });
+        head.classList.add('has-fav');
+        var buttons = ['edit', 'star'].map(function(kind) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'place-fav-btn place-fav-' + kind;
+          button.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (kind === 'star') tapPlaceFavStar(place); else tapPlaceFavEdit(place);
+          });
+          head.insertBefore(button, before || null);
+          return button;
+        });
+        buttons[0].innerHTML = PLACE_FAV_SVG.pencil;
+        buttons[0].title = '이름 변경';
+        buttons[0].setAttribute('aria-label', '즐겨찾기 이름 변경');
+        buttons[1]._fav = { head: head, edit: buttons[0], place: place, onShow: onShow };
+        syncPlaceFavStar(buttons[1]);
+      }
+      function syncPlaceFavStar(star) {
+        var bound = star._fav, fav = bound && placeFavOf(bound.place);
+        if (!bound) return;
+        star.innerHTML = getRouteFavoriteIconHtml(!!fav);
+        star.classList.toggle('on', !!fav);
+        star.title = fav ? '즐겨찾기 해제' : '즐겨찾기에 저장';
+        star.setAttribute('aria-label', star.title);
+        star.setAttribute('aria-pressed', fav ? 'true' : 'false');
+        bound.edit.hidden = !fav;
+        bound.head.classList.toggle('saved', !!fav);
+        if (bound.onShow) bound.onShow(fav);
+      }
+      function mountBubbleFav(box, place) {
+        var name = box.querySelector('.bubble-name'), addr = box.querySelector('.bubble-addr');
+        mountPlaceFav(box.querySelector('.bubble-header'), box.querySelector('.bubble-close'), place, function(fav) {
+          name.textContent = fav ? placeFavName(fav) : place.place_name || '';
+          if (!place._stop) {
+            var address = place.address_name || (fav && placeFavText(fav.address_name || fav.road_address_name)) || '';
+            addr.textContent = fav && fav.custom_name && fav.kind === 'place' ? fav.place_name + (address ? ' · ' + address : '') : address;
+          }
+          box.parentNode._pinRadius = fav && placeFavPinsOn() ? 17 : 0;   // the tail ends at the star pin's edge
+          if (bubbleOverlay && bubbleOverlay.contains(box)) refreshBubbleOverlayPosition();
+        });
+      }
+      function mountResultCardFav(card, place) {
+        var name = card.querySelector('.name'), text = name.querySelector('.place-fav-name'), own = name.querySelector('.place-fav-orig');
+        mountPlaceFav(name, null, place, function(fav) {
+          var named = !!(fav && fav.custom_name && fav.custom_name !== place.place_name);
+          text.textContent = named ? fav.custom_name : place.place_name || '';
+          own.hidden = !named;   // the search was for this one
+          own.textContent = named ? place.place_name || '' : '';
+        });
+      }
+
+      // One sheet names everything: a spot being saved (fields), a saved place (fav), a saved route (route).
+      function ensurePlaceFavNameSheet() {
+        if (placeFav.sheet) return placeFav.sheet;
+        var dim = document.createElement('div');
+        dim.className = 'place-fav-dim place-fav-layer';
+        dim.id = 'placeFavNameBackdrop';
+        dim.innerHTML = '<form class="place-fav-name-sheet" role="dialog" aria-modal="true" aria-labelledby="placeFavNameTitle" autocomplete="off">' +
+          '<h3 id="placeFavNameTitle"></h3><p></p>' +
+          '<div class="place-fav-name-field"><input type="text" maxlength="' + PLACE_FAV_NAME_MAX + '" autocomplete="off" enterkeyhint="done" aria-label="즐겨찾기 이름" /><em></em></div>' +
+          '<div class="place-fav-chips"><button type="button">집</button><button type="button">회사</button></div>' +
+          '<div class="place-fav-name-btns"><button type="button" id="placeFavNameCancelBtn">취소</button><button type="submit" class="primary">저장</button></div></form>';
+        document.body.appendChild(dim);
+        var sheet = placeFav.sheet = { dim: dim, form: dim.firstChild, title: dim.querySelector('h3'), note: dim.querySelector('p'), input: dim.querySelector('input'),
+          count: dim.querySelector('em'), chips: dim.querySelector('.place-fav-chips'), submit: dim.querySelector('.primary'), target: null, typed: false };
+        dim.addEventListener('click', function(e) {
+          e.stopPropagation();
+          if (e.target === dim) closePlaceFavNameSheet();
+        });
+        document.getElementById('placeFavNameCancelBtn').addEventListener('click', closePlaceFavNameSheet);
+        sheet.input.addEventListener('input', function() { sheet.typed = true; countPlaceFavName(); });
+        sheet.chips.addEventListener('mousedown', function(e) { e.preventDefault(); });   // the keyboard stays
+        sheet.chips.addEventListener('click', function(e) {
+          if (e.target === sheet.chips) return;
+          sheet.typed = true;
+          sheet.input.value = e.target.textContent;
+          countPlaceFavName();
+        });
+        sheet.form.addEventListener('submit', function(e) { e.preventDefault(); submitPlaceFavName(); });
+        dim.addEventListener('keydown', function(e) {
+          e.stopPropagation();
+          if (e.key === 'Escape' && !e.isComposing) closePlaceFavNameSheet();
+        });
+        window.addEventListener('resize', placePlaceFavNameSheet);
+        if (window.visualViewport) {
+          window.visualViewport.addEventListener('resize', placePlaceFavNameSheet);
+          window.visualViewport.addEventListener('scroll', placePlaceFavNameSheet);
+        }
+        return sheet;
+      }
+      function placeFavNameSheetOpen() { return !!(placeFav.sheet && placeFav.sheet.target); }
+      function countPlaceFavName() {
+        placeFav.sheet.count.textContent = Array.from(placeFav.sheet.input.value).length + '/' + PLACE_FAV_NAME_MAX;
+      }
+      // Where the keyboard lies over the page instead of making it lower (iPhone), the sheet stands on it.
+      function placePlaceFavNameSheet() {
+        if (!placeFavNameSheetOpen()) return;
+        var view = window.visualViewport, under = isMobile() && view ? Math.max(0, Math.round(window.innerHeight - view.offsetTop - view.height)) : 0;
+        placeFav.sheet.form.style.bottom = under ? under + 'px' : '';
+        placeFav.sheet.form.classList.toggle('over-keyboard', under > 80);
+      }
+      function openPlaceFavNameSheet(target) {
+        var sheet = ensurePlaceFavNameSheet(), fields = target.fields, fav = target.fav, route = target.route;
+        hidePlaceFavToast();
+        sheet.target = target;
+        sheet.typed = false;
+        sheet.title.textContent = fields ? '즐겨찾기에 저장' : '이름 변경';
+        var original = fav ? fav.place_name : route ? String(route.route_name || '노선') : '';
+        sheet.note.textContent = fields ? '지도에서 선택한 위치' : fav && fav.kind === 'point' ? placeFavAddress(fav) || '지도에서 선택한 위치' : '원래 이름: ' + original;
+        sheet.input.value = fav ? placeFavName(fav) : route ? Array.from(route.custom_name || original).slice(0, PLACE_FAV_NAME_MAX).join('') : '';
+        sheet.input.placeholder = fields ? '이름을 지어 주세요' : '비우면 원래 이름으로 보입니다';
+        sheet.chips.hidden = !!route;
+        sheet.submit.disabled = false;
+        countPlaceFavName();
+        sheet.dim.classList.add('show');
+        placePlaceFavNameSheet();
+        sheet.input.focus({ preventScroll: true });
+        sheet.input.select();
+        if (!fields) return;
+        // The address of the spot stands in for a name until one is written.
+        placeFavApi('place-favorites/address?lat=' + fields.lat.toFixed(6) + '&lng=' + fields.lng.toFixed(6)).then(function(data) {
+          fields.address_name = data.address_name || '';
+          fields.road_address_name = data.road_address_name || '';
+          if (sheet.target !== target || !data.name) return;
+          sheet.note.textContent = data.name + ' · 지도에서 선택한 위치';
+          if (sheet.typed || sheet.input.value) return;
+          sheet.input.value = data.name;
+          countPlaceFavName();
+          sheet.input.select();
+        }).catch(function() {});
+      }
+      function closePlaceFavNameSheet() {
+        var sheet = placeFav.sheet;
+        if (!sheet || !sheet.target) return;
+        sheet.target = null;
+        sheet.input.blur();
+        sheet.dim.classList.remove('show');
+      }
+      function submitPlaceFavName() {
+        var sheet = placeFav.sheet, target = sheet.target;
+        if (!target || sheet.submit.disabled) return;
+        var name = Array.from(placeFavText(sheet.input.value)).slice(0, PLACE_FAV_NAME_MAX).join(''), task;
+        if (target.fields) {
+          task = savePlaceFav(Object.assign({}, target.fields, { custom_name: name }));
+        } else if (target.fav) {
+          var fav = target.fav;
+          if (name === fav.place_name) name = '';
+          task = placeFavApi('place-favorites/' + fav.id, 'PATCH', { custom_name: name }).then(function(data) {
+            setPlaceFavItems(placeFav.items.map(function(other) { return other.id === fav.id ? data.favorite : other; }));
+          });
+        } else {
+          task = renameRouteFavorite(target.route, name === String(target.route.route_name || '') ? '' : name);
+        }
+        sheet.submit.disabled = true;
+        task.then(function() {
+          if (sheet.target === target) closePlaceFavNameSheet();
+          placeFavToast(target.fields ? '즐겨찾기에 저장했습니다.' : '이름을 바꿨습니다.');
+        }).catch(function(err) {
+          if (sheet.target === target) sheet.submit.disabled = false;
+          placeFavFailed(err);
+        });
+      }
+      function renameRouteFavorite(item, name) {
+        var path = item.favorite_kind === 'shuttle_transfer' ? 'transfer-favorites/' + encodeURIComponent(item.favorite_id)
+          : 'route-favorites/' + encodeURIComponent(item.route_id) + (item.route_uuid ? '?route_uuid=' + encodeURIComponent(item.route_uuid) : '');
+        return placeFavApi(path, 'PATCH', { custom_name: name }).then(function(data) {
+          item.custom_name = data.custom_name || null;
+          refreshPlaceFavLists();
+        });
+      }
+
+      // ── the star button and the pins ──
+      function placeFavPinsOn() {
+        return !!(map && placeFav.shown && placeFavOn() && placeFavLoggedIn() && !isSharedRouteMapActionSuppressed());
+      }
+      function syncPlaceFavMapButton() {
+        if (!btnMapFav) return;
+        var on = placeFav.shown && placeFavLoggedIn();
+        btnMapFav.hidden = !placeFavOn();
+        btnMapFav.classList.toggle('active', on);
+        btnMapFav.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btnMapFav.title = on ? '즐겨찾기 숨기기' : '즐겨찾기 보기';
+        btnMapFav.setAttribute('aria-label', btnMapFav.title);
+      }
+      // tell: the user asked to see them, so say when none is in sight. The map itself stays where it is.
+      function setPlaceFavShown(on, tell) {
+        placeFav.shown = on;
+        boardLsSet(PLACE_FAV_SHOWN_KEY, on ? '1' : null);
+        syncPlaceFavMapButton();
+        drawPlaceFavPins();
+        document.querySelectorAll('.place-fav-star').forEach(syncPlaceFavStar);
+        if (mapStops.active) scheduleMapStopsRender(0);
+        if (!on || !tell) return;
+        loadPlaceFavs().then(function() {
+          if (!placeFavPinsOn()) return;
+          if (!placeFav.items.length) { placeFavToast('저장한 장소가 없습니다. 장소의 ☆을 누르면 저장됩니다.'); return; }
+          var bounds = map.getBounds();
+          if (placeFav.items.some(function(fav) { return bounds.contain(new kakao.maps.LatLng(fav.lat, fav.lng)); })) return;
+          placeFavToast('이 화면에는 즐겨찾기가 없습니다.', '모두 보기', showAllPlaceFavs);
+        }).catch(placeFavFailed);
+      }
+      function showAllPlaceFavs() {
+        if (!map || !placeFav.items.length) return;
+        if (placeFav.items.length === 1) { movePlaceFavIntoView(placeFav.items[0]); return; }
+        var bounds = new kakao.maps.LatLngBounds();
+        placeFav.items.forEach(function(fav) { bounds.extend(new kakao.maps.LatLng(fav.lat, fav.lng)); });
+        map.setBounds(bounds, mapTopCover() + 48, 40, isMobile() ? 150 : 48, 40);
+      }
+      function movePlaceFavIntoView(fav) {
+        if (map.getLevel() > 5) map.setLevel(4);
+        panTo(fav.lat, fav.lng);
+      }
+      function syncPlaceFavPins() {   // a shared route has the map to itself
+        if (placeFav && placeFavPinsOn() !== placeFav.overlays.length > 0) drawPlaceFavPins();
+      }
+      function drawPlaceFavPins() {
+        if (!placeFav) return;
+        placeFav.overlays.forEach(function(entry) { entry.overlay.setMap(null); });
+        placeFav.overlays = [];
+        if (!placeFavPinsOn()) return;
+        placeFav.items.forEach(function(fav) {
+          var el = document.createElement('div'), name = placeFavName(fav);
+          el.className = 'place-fav-pin';
+          el.title = name;
+          el.setAttribute('role', 'button');
+          el.setAttribute('aria-label', '즐겨찾기 ' + name);
+          el.innerHTML = '<i>' + getRouteFavoriteIconHtml(true) + '</i><b>' + escapeHtml(name) + '</b>';
+          el.addEventListener('click', function(e) {
+            e.stopPropagation();
+            mapClickIgnore = true;
+            openPlaceFav(fav);
+          });
+          var overlay = new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(fav.lat, fav.lng), content: el, xAnchor: 0.5, yAnchor: 0.5, zIndex: 5 });
+          overlay.setMap(map);
+          // Its width as drawn: about 13px a Korean letter, 8 any other, at most 150.
+          placeFav.overlays.push({ overlay: overlay, el: el, fav: fav, width: Math.min(150, Array.from(name).reduce(function(sum, ch) { return sum + (ch > '\u02ff' ? 13 : 8); }, 6)) });
+        });
+        layoutPlaceFavNames();
+      }
+      // Zoomed out, pins come together: a name another pin or name lies over is left out, the newest first to stay.
+      // A place found by the search on the map has the search's pin; its star is on its card.
+      function layoutPlaceFavNames() {
+        if (!placeFav || !placeFav.overlays.length || !map) return;
+        var found = markerElements.length ? places.map(placeFavOf) : [];
+        placeFav.overlays.forEach(function(entry) { entry.el.classList.toggle('covered', found.indexOf(entry.fav) >= 0); });
+        var projection = map.getProjection(), width = mapContainer.clientWidth, height = mapContainer.clientHeight, taken = [];
+        if (!projection || typeof projection.containerPointFromCoords !== 'function') return;
+        var near = placeFav.overlays.filter(function(entry) {
+          if (entry.el.classList.contains('covered')) return false;
+          var point = entry.point = projection.containerPointFromCoords(entry.overlay.getPosition());
+          return point.x > -90 && point.x < width + 90 && point.y > -40 && point.y < height + 40;
+        });
+        near.forEach(function(entry) { taken.push({ of: entry, left: entry.point.x - 14, right: entry.point.x + 14, top: entry.point.y - 14, bottom: entry.point.y + 14 }); });
+        near.forEach(function(entry) {
+          var box = { of: entry, left: entry.point.x - entry.width / 2, right: entry.point.x + entry.width / 2, top: entry.point.y + 16, bottom: entry.point.y + 34 };
+          var hidden = taken.some(function(other) {
+            return other.of !== entry && other.left < box.right && other.right > box.left && other.top < box.bottom && other.bottom > box.top;
+          });
+          entry.el.classList.toggle('nameless', hidden);
+          if (!hidden) taken.push(box);
+        });
+      }
+      function schedulePlaceFavLayout() {   // the search's pins came or went
+        if (!placeFav || !placeFav.overlays.length || placeFav.layoutRaf) return;
+        placeFav.layoutRaf = requestAnimationFrame(function() { placeFav.layoutRaf = 0; layoutPlaceFavNames(); });
+      }
+      // A stop saved and shown as a star is not drawn as a stop as well.
+      function placeFavCoversStop(row) {
+        return placeFavPinsOn() && !!placeFavMatch(row[3], '', row[1], row[2]);
+      }
+      function openPlaceFav(fav) {
+        var serial = ++placeFav.openSerial;
+        blurActiveSearchInputs();
+        if (fav.kind !== 'stop' || !mapStopsEnabled()) { showPlaceFavBubble(fav); return; }
+        findPlaceFavStop(fav).then(function(hit) {
+          if (serial !== placeFav.openSerial) return;
+          if (hit) showMapStopBubble(hit.siteId, hit.row); else showPlaceFavBubble(fav);
+        });
+      }
+      // The stop as it is now, with its routes: at a selected site, else at the one it was saved from. A stop
+      // that is gone has only its name and spot left.
+      function findPlaceFavStop(fav) {
+        var siteIds = getActiveSiteIds().slice();
+        if (fav.site_id && siteIds.indexOf(String(fav.site_id)) < 0 && siteOptionExists(String(fav.site_id))) siteIds.push(String(fav.site_id));
+        return loadMapStopLists(siteIds).catch(function() {}).then(function() {
+          for (var s = 0; s < siteIds.length; s++) {
+            var rows = mapStops.lists[mapStopsListKey(siteIds[s])] || [];
+            for (var i = 0; i < rows.length; i++) {
+              if (placeFavText(rows[i][3]) === fav.place_name && Math.abs(rows[i][1] - fav.lat) < 3e-5 && Math.abs(rows[i][2] - fav.lng) < 3e-5) return { siteId: siteIds[s], row: rows[i] };
+            }
+          }
+          return null;
+        });
+      }
+      function showPlaceFavBubble(fav) {
+        var place = placeFavPlace(fav);
+        if (!place || !map) return;
+        if (placeSheet.free) leavePlaceAlone();
+        showBubbleWithPlace(place, fav.lat, fav.lng, false, null, 'manual');
+      }
+      if (btnMapFav) {
+        btnMapFav.addEventListener('click', function(e) {
+          e.stopPropagation();
+          if (!placeFavLoggedIn()) { promptPlaceFavLogin({ type: 'show' }); return; }
+          setPlaceFavShown(!placeFav.shown, true);
+        });
+      }
+
+      // ── from a list ──
+      function searchPlaceFav(fav, direction) {
+        var place = placeFavPlace(fav);
+        closeMobileSearchScreen();
+        closeRouteFavoritesModal();
+        if (place) runRouteSearchWithPlace(place, direction, { placeSource: place.place_source, searchSource: 'place_favorite' });
+      }
+      function showPlaceFavOnMap(fav) {
+        closeMobileSearchScreen();
+        closeRouteFavoritesModal();
+        if (!map) return;
+        // The phone's routes and place results lie over the map: back to the home first.
+        if (isMobile()) {
+          mapStopReturns = [];
+          for (var i = 0; i < 4 && (isPlaceSearchResultsState() || (routeOptionsWrap && routeOptionsWrap.classList.contains('show'))); i++) goBackFromRouteOptions();
+        }
+        markUserMapIntent('place-favorite');
+        setPlaceFavShown(true);
+        movePlaceFavIntoView(fav);
+        setTimeout(function() { openPlaceFav(fav); }, 120);   // once panTo has set the place above the sheet
+      }
+      function placeFavEmptyHtml(title, text, button) {
+        return '<div class="place-fav-empty"><i>' + getRouteFavoriteIconHtml(true) + '</i><b>' + title + '</b><p>' + text + '</p>' +
+          (button ? '<button type="button">' + button + '</button>' : '') + '</div>';
+      }
+      function appendPlaceFavEmpty(host, title, text, button, onClick) {
+        host.insertAdjacentHTML('beforeend', placeFavEmptyHtml(title, text, button));
+        if (button) host.lastChild.querySelector('button').addEventListener('click', onClick);
+      }
+      // The saved places as rows, in the search screen and in the menu: 출발 and 도착 search at once, the name shows
+      // the place on the map, or searches the way the routes under the search screen go.
+      function appendPlaceFavRows(host, edit) {
+        if (!placeFavLoggedIn()) {
+          appendPlaceFavEmpty(host, '자주 가는 곳을 저장해 두세요', '집, 회사, 정류장을 저장하면 다시 검색하지 않고 바로 노선을 찾을 수 있습니다.', '로그인하기', function() { openFavoriteLoginPromptModal(); });
+          return;
+        }
+        if (!placeFav.loadedAt) {
+          if (placeFav.failed) appendPlaceFavEmpty(host, '즐겨찾기를 불러오지 못했습니다', '연결을 확인하고 다시 시도해 주세요.', '다시 시도', function() { placeFav.failed = false; loadPlaceFavs().catch(function() {}); refreshPlaceFavLists(); });
+          else host.insertAdjacentHTML('beforeend', '<div class="place-history-empty">불러오는 중...</div>');
+          return;
+        }
+        if (!placeFav.items.length) {
+          appendPlaceFavEmpty(host, '저장한 장소가 없습니다', '장소를 검색하거나 지도에서 위치를 누른 뒤 ☆을 누르면 여기에 모입니다.');
+          return;
+        }
+        var again = mobileSearchScreen.open && mobileSearchScreen.routes ? routeModeDirection : '';
+        placeFav.items.forEach(function(fav) {
+          var row = document.createElement('div'), name = placeFavName(fav), detail = placeFavDetail(fav);
+          row.className = 'place-fav-row';
+          row.innerHTML = '<button type="button" class="place-fav-main"><i>' + PLACE_FAV_SVG[fav.kind] + '</i><span><b>' + escapeHtml(name) + '</b>' + (detail ? '<small>' + escapeHtml(detail) + '</small>' : '') + '</span></button>' +
+            '<span class="place-fav-go">' + (edit
+              ? '<button type="button" class="pencil" aria-label="' + escapeAttr(name) + ' 이름 변경">' + PLACE_FAV_SVG.pencil + '</button><button type="button" class="trash" aria-label="' + escapeAttr(name) + ' 삭제">' + PLACE_FAV_SVG.trash + '</button>'
+              : '<button type="button" class="btn-depart" aria-label="' + escapeAttr(name) + '에서 출발">출발</button><button type="button" class="btn-arrive" aria-label="' + escapeAttr(name) + '에 도착">도착</button>') + '</span>';
+          var buttons = row.querySelectorAll('button'), rename = function() { openPlaceFavNameSheet({ fav: fav }); };
+          buttons[0].addEventListener('click', edit ? rename : function() {
+            if (again) searchPlaceFav(fav, again); else showPlaceFavOnMap(fav);
+          });
+          buttons[1].addEventListener('click', edit ? rename : function() { searchPlaceFav(fav, 'depart'); });
+          buttons[2].addEventListener('click', edit ? function() { removePlaceFav(fav).catch(placeFavFailed); } : function() { searchPlaceFav(fav, 'arrive'); });
+          host.appendChild(row);
+        });
+      }
+      function buildPlaceFavBar(tabs, current, edit, onTab, onEdit) {
+        var bar = document.createElement('div');
+        bar.className = 'place-fav-bar';
+        bar.setAttribute('role', 'tablist');
+        tabs.forEach(function(tab) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.setAttribute('role', 'tab');
+          button.setAttribute('data-tab', tab[0]);
+          button.setAttribute('aria-selected', tab[0] === current ? 'true' : 'false');
+          button.textContent = tab[1];
+          button.addEventListener('click', function() { onTab(tab[0]); });
+          bar.appendChild(button);
+        });
+        if (onEdit) {
+          var editButton = document.createElement('button');
+          editButton.type = 'button';
+          editButton.className = 'place-fav-bar-edit' + (edit ? ' on' : '');
+          editButton.textContent = edit ? '완료' : '편집';
+          editButton.addEventListener('click', onEdit);
+          bar.appendChild(editButton);
+        }
+        return bar;
+      }
+
+      // ── the search screen: 최근 검색 | 즐겨찾기 ──
+      function resetPlaceFavScreen() {
+        placeFav.tab = 'recent';
+        placeFav.edit = placeFav.barAway = false;
+        placeFav.barTop = 0;
+      }
+      function buildSearchScreenBar() {
+        var favs = placeFav.tab === 'fav';
+        var bar = buildPlaceFavBar([['recent', '최근 검색'], ['fav', '즐겨찾기']], placeFav.tab, placeFav.edit, function(tab) {
+          if (tab === placeFav.tab) return;
+          resetPlaceFavScreen();
+          placeFav.tab = tab;
+          if (tab === 'fav') {
+            if (searchInput) searchInput.blur();   // nothing to write here: the list gets the keyboard's room
+            if (placeFavLoggedIn()) { loadPlaceFavs(PLACE_FAV_STALE_MS).catch(function() {}); countRouteFavorites(); }
+          }
+          renderSearchScreenHistory();
+          placeHistoryPopover.scrollTop = 0;
+        }, favs && placeFav.items.length ? function() { placeFav.edit = !placeFav.edit; renderSearchScreenHistory(); } : null);
+        bar.classList.toggle('away', placeFav.barAway);
+        return bar;
+      }
+      function renderSearchScreenFavs(scrollTop) {
+        appendPlaceFavRows(placeHistoryPopover, placeFav.edit);
+        var routes = placeFavLoggedIn() && placeFav.loadedAt && !placeFav.edit && Array.isArray(routeFavoritesModalItems) ? routeFavoritesModalItems.length : 0;
+        if (routes) {
+          var link = document.createElement('button');
+          link.type = 'button';
+          link.className = 'place-fav-link';
+          link.innerHTML = '<span>저장한 노선 ' + routes + '개 보기</span><span aria-hidden="true">›</span>';
+          link.addEventListener('click', function() { openRouteFavoritesModal('route'); });
+          placeHistoryPopover.appendChild(link);
+        }
+        placeHistoryPopover.scrollTop = scrollTop;
+      }
+      // How many routes are saved, for the line under the places. The menu asks for the same list when it opens.
+      function countRouteFavorites() {
+        if (Date.now() - placeFav.routesAskedAt < PLACE_FAV_STALE_MS) return;
+        placeFav.routesAskedAt = Date.now();
+        var who = placeFav.who;
+        fetchRouteFavoriteItems().then(function(items) {
+          if (who !== placeFav.who) return;
+          routeFavoritesModalItems = items;
+          refreshPlaceFavLists();
+        }).catch(function() { placeFav.routesAskedAt = 0; });
+      }
+      // The bar goes away as the list goes down and comes back with the first move up.
+      if (placeHistoryPopover) {
+        placeHistoryPopover.addEventListener('scroll', function() {
+          if (!mobileSearchScreen.open || !placeFavOn()) return;
+          var most = Math.max(0, placeHistoryPopover.scrollHeight - placeHistoryPopover.clientHeight);
+          var top = Math.max(0, Math.min(most, placeHistoryPopover.scrollTop)), by = top - placeFav.barTop;
+          if (Math.abs(by) < 4 && top > 0) return;
+          placeFav.barTop = top;
+          placeFav.barAway = by > 0 && top > 48;
+          var bar = placeHistoryPopover.querySelector('.place-fav-bar');
+          if (bar) bar.classList.toggle('away', placeFav.barAway);
+        }, { passive: true });
+      }
+
+      // ── not logged in: the login window says what will be saved, and it is saved once they are ──
+      function promptPlaceFavLogin(intent) {
+        placeFav.intent = intent = Object.assign({ at: Date.now() }, intent);
+        try { sessionStorage.setItem(PLACE_FAV_INTENT_KEY, JSON.stringify(intent)); } catch (e) {}
+        openFavoriteLoginPromptModal(intent.type === 'save'
+          ? { title: '로그인하고 즐겨찾기에 저장하세요', body: intent.fields.kind === 'point' ? '로그인이 끝나면 이름을 짓고 저장할 수 있습니다.' : '로그인이 끝나면 아래 장소가 자동으로 저장됩니다.', place: intent.fields }
+          : { title: '로그인하고 즐겨찾기를 사용하세요', body: '저장한 곳을 지도에서 바로 볼 수 있습니다.' });
+      }
+      function clearPlaceFavIntent() {
+        if (!placeFav) return;
+        placeFav.intent = placeFav.onMap = null;
+        try { sessionStorage.removeItem(PLACE_FAV_INTENT_KEY); } catch (e) {}
+      }
+      function resumePlaceFavIntent() {
+        var here = !!placeFav.intent, intent = placeFav.intent;   // an app logs in without leaving the page
+        if (!intent) { try { intent = JSON.parse(sessionStorage.getItem(PLACE_FAV_INTENT_KEY) || 'null'); } catch (e) { intent = null; } }
+        clearPlaceFavIntent();
+        if (!intent || !(Date.now() - Number(intent.at || 0) < PLACE_FAV_INTENT_MAX_AGE_MS)) return;
+        if (!map) { placeFav.onMap = function() { finishPlaceFavIntent(intent, here); }; return; }
+        finishPlaceFavIntent(intent, here);
+      }
+      function finishPlaceFavIntent(intent, here) {
+        var fields = intent.fields;
+        if (intent.type !== 'save' || !fields) { setPlaceFavShown(true, true); return; }
+        // The page was loaded again: the place they were looking at comes back first.
+        if (!here && !routeModeDirection && !isSharedRouteMapActionSuppressed()) {
+          markUserMapIntent('place-favorite');
+          movePlaceFavIntoView(fields);
+          setTimeout(function() { if (!routeModeDirection) openPlaceFav(fields); }, 120);
+        }
+        if (placeFavMatch(fields.place_name, fields.place_id, fields.lat, fields.lng)) { setPlaceFavShown(true); placeFavToast('이미 즐겨찾기에 있는 곳입니다.'); return; }
+        var task = startPlaceFavSave(fields);
+        if (task) task.catch(placeFavFailed);
+      }
+      function placeFavLoginTipHtml(fields) {
+        var detail = fields.kind === 'stop' ? '정류장' : fields.kind === 'point' ? '지도에서 선택한 위치' : fields.address_name || fields.road_address_name || '';
+        return '<i>' + getRouteFavoriteIconHtml(true) + '</i><span><b>' + escapeHtml(fields.place_name) + '</b>' + (detail ? '<small>' + escapeHtml(detail) + '</small>' : '') + '</span>';
+      }
+
+      // Back closes the topmost of these windows, whatever the routing switch says.
+      function closePlaceFavLayer() {
+        if (!placeFavOn()) return false;
+        if (placeFavNameSheetOpen()) { closePlaceFavNameSheet(); return true; }
+        if (favoriteLoginPromptModal && favoriteLoginPromptModal.backdrop.classList.contains('show')) { dismissFavoriteLoginPromptModal(); return true; }
+        if (routeFavoritesModal && routeFavoritesModal.backdrop.classList.contains('show')) { closeRouteFavoritesModal(); return true; }
+        return false;
+      }
+      function placeFavLayerDepth() {
+        if (!placeFavOn()) return 0;
+        return (placeFavNameSheetOpen() ? 1 : 0) + [favoriteLoginPromptModal, routeFavoritesModal].filter(function(ref) {
+          return ref && ref.backdrop.classList.contains('show');
+        }).length;
+      }
+      window.addEventListener('sg:flags', syncPlaceFavs);
+      if (window.__SG_BOOT && window.__SG_BOOT.promise) window.__SG_BOOT.promise.then(syncPlaceFavs);
+      syncPlaceFavs();
 
       function getBubblePinTopOffset(hasPin) {
         if (!hasPin) return 0;
@@ -30014,7 +31185,7 @@
         var tailBaseWidth = 12;
         var markerAnchor = hasPin ? getBubbleMarkerAnchorPoint(markerIndex) : null;
         var tailTipX = markerAnchor ? markerAnchor.x : clickX;
-        var tailTipY = markerAnchor ? markerAnchor.y : (clickY - getBubblePinTopOffset(hasPin));
+        var tailTipY = markerAnchor ? markerAnchor.y : (clickY - (hasPin ? getBubblePinTopOffset(hasPin) : container._pinRadius || 0));
 
         // 화면 밖 마커일 때: markerTracker처럼 화면 경계로 꼬리 끝점을 보정해
         // 말풍선이 마커 방향을 가리키도록 유지한다.
@@ -30062,6 +31233,8 @@
               var belowOffset = Math.max(6, Math.round(10 * pinScale));
               tailTipY = clickY + belowOffset;
             }
+          } else if (container._pinRadius && !isOutsideViewport) {
+            tailTipY = clickY + container._pinRadius;
           }
           boxTop = tailTipY + tailLen;
         }
@@ -30219,6 +31392,7 @@
         container.className = 'bubble-container';
         container.appendChild(box);
         mapContainer.appendChild(container);
+        mountBubbleFav(box, place);
 
         positionBubbleOverlay(container, numericLat, numericLng, hasPin, markerIndex);
 
@@ -30230,7 +31404,7 @@
         }
         function closeBubbleIfNotButtons(e) {
           e.stopPropagation();
-          if (e.target.closest('.bubble-actions button')) return;
+          if (e.target.closest('.bubble-actions button, .place-fav-btn')) return;
           e.preventDefault();
           dismissBubble();
         }
@@ -32399,7 +33573,7 @@
         });
         if (uniquePoints.length < 2) return '';
         var pointsHtml = uniquePoints.map(function(point, index) {
-          var pointHtml = '<span class="route-collapsed-point">' + escapeHtml(point.name) + '</span>';
+          var pointHtml = '<span class="route-collapsed-point">' + escapeHtml(shownTripPointName(point.name, index, uniquePoints.length - 1)) + '</span>';
           if (index === 0) return pointHtml;
           return '' +
             '<span class="route-collapsed-step">' +
@@ -32461,7 +33635,7 @@
                 ? ('<span class="route-timeline-point-time">' + escapeHtml(timeText) + '</span>')
                 : '') +
               '<span class="route-timeline-point-label">' +
-                '<span class="route-timeline-point-name">' + escapeHtml(String(point.name || '')) + '</span>' +
+                '<span class="route-timeline-point-name">' + escapeHtml(shownTripPointName(String(point.name || ''), index, detailPoints.length - 1)) + '</span>' +
               '</span>' +
               (roleText ? ('<span class="route-timeline-point-role">' + escapeHtml(roleText) + '</span>') : '') +
             '</div>';
@@ -33555,7 +34729,7 @@
         resultsList.style.display = 'flex';
         resultsList.innerHTML = '';
         // The phone's place results show the distance from the user before each address.
-        var withDistance = placeSheet.keyword && mobilePlaceResultsOn();
+        var withDistance = placeSheet.keyword && mobilePlaceResultsOn(), withFav = placeFavOn();
         list.forEach(function(place, i) {
           var card = document.createElement('div');
           card.className = 'result-card';
@@ -33567,7 +34741,7 @@
             ? '<span class="rank-trend ' + escapeHtml(place._rankTrend.className) + '">' + escapeHtml(place._rankTrend.label) + '</span>'
             : '';
           card.innerHTML =
-            '<div class="name">' + rankHtml + escapeHtml(place.place_name || '') + trendHtml + '</div>' +
+            '<div class="name">' + rankHtml + (withFav ? '<span class="place-fav-name"></span><small class="place-fav-orig" hidden></small>' : escapeHtml(place.place_name || '')) + trendHtml + '</div>' +
             '<div class="addr">' +
             (withDistance ? '<span class="place-distance" data-index="' + i + '" hidden></span>' : '') +
             escapeHtml(place.address_name || '') + '</div>' +
@@ -33599,7 +34773,7 @@
               lastMobileCardTouchSelectAt = Date.now();
               return;
             }
-            if (e.target && e.target.closest('.card-actions')) return;
+            if (e.target && e.target.closest('.card-actions, .place-fav-btn')) return;
             lastMobileCardTouchSelectAt = Date.now();
             e.preventDefault();
             e.stopPropagation();
@@ -33614,7 +34788,7 @@
           }, { passive: true });
 
           card.addEventListener('click', function(e) {
-            if (e.target.closest('.card-actions')) return;
+            if (e.target.closest('.card-actions, .place-fav-btn')) return;
             if (isMobile()) {
               if (Date.now() - lastMobileCardTouchSelectAt < 450) return;
               e.stopPropagation();
@@ -33642,6 +34816,7 @@
             e.stopPropagation();
             runArrive(i);
           });
+          if (withFav) mountResultCardFav(card, place);
           resultsList.appendChild(card);
         });
         syncPlaceSheetMode();
@@ -33694,11 +34869,11 @@
             '<span>' + escapeHtml(nameText || '') + '</span></span>';
         };
         return isDepart
-          ? startBadgeHtml(placeName) + '에서 ' + routePurposeLabel + ' ' +
+          ? startBadgeHtml(shownRoutePlaceName(placeName)) + '에서 ' + routePurposeLabel + ' ' +
               stopBadgeHtml(option.nearest_stop_name) + '에서 ' +
               routeNameHtml + ' ' + routeTimeHtml + ' ' + serviceLabel + ' 노선에 탑승하고 ' +
               arriveBadgeHtml(option.terminus_name) + '에서 하차하세요.'
-          : arriveBadgeHtml(placeName) + '까지 가기 위해서는 ' +
+          : arriveBadgeHtml(shownRoutePlaceName(placeName)) + '까지 가기 위해서는 ' +
               routeNameHtml + ' ' + routeTimeHtml + ' ' + serviceLabel + ' 노선을 ' +
               startBadgeHtml(option.start_stop_name) + '에서 탑승하고 ' +
               stopBadgeHtml(option.getoff_stop_name) + '에서 하차하세요.';
@@ -34184,8 +35359,8 @@
         }
         var routeFlow = transitEntries.map(transitPhrase).join('한 뒤 ');
         return isDepart
-          ? pill('start', getRouteDisplayPlaceName(placeName)) + '에서 출근하기 위해서는 ' + routeFlow + '하세요.'
-          : pill('arrive', getRouteDisplayPlaceName(placeName)) + '까지 가기 위해서는 ' + routeFlow + '하세요.';
+          ? pill('start', shownRoutePlaceName(getRouteDisplayPlaceName(placeName))) + '에서 출근하기 위해서는 ' + routeFlow + '하세요.'
+          : pill('arrive', shownRoutePlaceName(getRouteDisplayPlaceName(placeName))) + '까지 가기 위해서는 ' + routeFlow + '하세요.';
       }
 
       function renderShuttleTransferOptionOnMap(option, placeName, isDepart, selectedCard, opts) {
@@ -34236,7 +35411,7 @@
           var labelAnchor = document.createElement('div');
           labelAnchor.className = 'shuttle-label-anchor' + (selectedCard && entry.highlightTarget ? ' clickable' : '');
           labelAnchor.innerHTML = '<div class="shuttle-point-label shuttle-point-' + index + '">' +
-            '<span class="shuttle-point-name">' + escapeHtml(entry.name) + '</span>' + tagHtml +
+            '<span class="shuttle-point-name">' + escapeHtml(shownTripPointName(entry.name, index, markerPoints.length - 1)) + '</span>' + tagHtml +
           '</div>';
           if (selectedCard && entry.highlightTarget) {
             attachRouteOptionLabelClickHandler(
@@ -35282,7 +36457,7 @@
           var labelAnchor = document.createElement('div');
           labelAnchor.className = 'shuttle-label-anchor';
           labelAnchor.innerHTML = '<div class="shuttle-point-label shuttle-point-' + i + '">' +
-            '<span class="shuttle-point-name">' + escapeHtml(pointName) + '</span>' +
+            '<span class="shuttle-point-name">' + escapeHtml(shownTripPointName(pointName, i, 2)) + '</span>' +
             tagPart +
           '</div>';
           var highlightTarget = getOptionLabelHighlightTarget(option, isDepart, i);
@@ -35390,8 +36565,8 @@
           ? currentSummaryEntry.summary
           : null;
         var labels = isDepart
-          ? [placeName, option.nearest_stop_name, option.terminus_name]
-          : [option.start_stop_name, option.getoff_stop_name, placeName];
+          ? [shownRoutePlaceName(placeName), option.nearest_stop_name, option.terminus_name]
+          : [option.start_stop_name, option.getoff_stop_name, shownRoutePlaceName(placeName)];
         // z-index 우선순위 (값이 클수록 앞에 표시)
         // 출근: 탑승(i=1) > 출발지(i=0) > 하차(i=2)
         // 퇴근: 하차(i=1) > 탑승(i=0) > 목적지(i=2)
@@ -39339,6 +40514,7 @@
           payload.site_endpoints = multiSite.site_endpoints;
         }
         if (overrides.sessionId) payload.session_id = String(overrides.sessionId);
+        if (placeKindOf(placeObj)) payload.place_kind = placeKindOf(placeObj);
         return payload;
       }
 
@@ -43030,6 +44206,7 @@
           if (placeObj.place_selection_token) {
             url += '&place_selection_token=' + encodeURIComponent(String(placeObj.place_selection_token || ''));
           }
+          if (placeKindOf(placeObj)) url += '&place_kind=' + placeKindOf(placeObj);
         }
         if (!omitTime && timeText) {
           url += '&time=' + encodeURIComponent(timeText);
@@ -47880,7 +49057,7 @@
         if (!rows.length) return '';
         return '<div class="route-step-body">' + rows.map(function(row, index) {
           var time = showTimes ? routeStepTimeText(row.point && row.point.time) : '', side = time ? '<span class="route-step-time">' + escapeHtml(time) + '</span>' : '';
-          var name = String(row.point && row.point.name || ''), line = '', extra = '';
+          var name = shownTripPointName(String(row.point && row.point.name || ''), index, rows.length - 1), line = '', extra = '';
           if (row.kind === 'subway' || row.left === 'subway') name = routeTripStationName(name);
           if (row.kind === 'bus') {
             var entry = transfer ? getShuttleTransferTransitEntries(option)[row.shuttle] : null, own = entry ? routeTripLegOption(option, row.shuttle) : option;
@@ -48173,7 +49350,7 @@
             '<span class="route-trip-rail">' + (icon === 'bus' ? ROUTE_STEP_BUS_ICON : icon === 'ring' ? '<span class="route-trip-ring" aria-hidden="true"></span>'
               : icon === 'start' || icon === 'arrive' ? '<span class="route-time-point-icon ' + icon + '" aria-hidden="true"></span>'
               : '<span class="route-step-icon ' + icon + '"' + (icon === 'subway' ? ' style="' + buildSubwayLineCssVariables(next.subway_route_name) + '"' : '') + ' aria-hidden="true"></span>') + '</span>' +
-            '<div class="route-trip-point-main"><span class="route-trip-point-name" data-trip-spot-name role="button" tabindex="0">' + line + escapeHtml(station ? routeTripStationName(point && point.name) : String(point && point.name || '')) + '</span>' +
+            '<div class="route-trip-point-main"><span class="route-trip-point-name" data-trip-spot-name role="button" tabindex="0">' + line + escapeHtml(station ? routeTripStationName(point && point.name) : shownTripPointName(String(point && point.name || ''), index, points.length - 1)) + '</span>' +
               (role ? ' <span class="route-trip-point-role">' + escapeHtml(role === '탑승' ? '승차' : role) + '</span>' : '') + '</div>' +
             (time ? '<span class="route-trip-point-time">' + escapeHtml(time) + '</span>' : '') +
           '</div>';
@@ -52140,7 +53317,7 @@
         }
         // #97: the stops on the map are one layer, an open stop bubble one more.
         function mapStopsDepth() {
-          return mapStops.active ? 1 + (mapStopBubbleOpen() ? 1 : 0) : 0;
+          return mapStops.active ? 1 + (mapStopBubbleOpen() ? 1 : 0) : mapStopSheet.open ? 1 : 0;
         }
         function openDepth() {
           var depth = 0;
@@ -52152,7 +53329,7 @@
             var backdrop = backdropId ? document.getElementById(backdropId) : null;
             if (backdrop ? shown(backdrop) : (button && shown(button))) depth += 1;
           }
-          return depth + panelDepth() + mapStopsDepth();
+          return depth + panelDepth() + mapStopsDepth() + placeFavLayerDepth();
         }
         historyOpenDepth = openDepth;
         function handleBack() {
@@ -52184,6 +53361,7 @@
         var previous = window.ShuttleGoAppBackHandler;
         var legacy = window.shuttleGoBack;
         function handleBack() {
+          if (closePlaceFavLayer()) return true;
           if (mobileSearchScreen.open) { closeMobileSearchScreen(); return true; }
           // The route's page over the list, or first the report opened from one of its stops.
           if (routeLine.modal && !routingEnabled()) {
