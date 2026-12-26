@@ -213,7 +213,8 @@
     }
     function render() {
       if (touching || document.getElementById('resultsPanel') && document.getElementById('resultsPanel').classList.contains('sheet-dragging')) { deferred = true; return; }
-      var header = document.querySelector('.header');
+      // On the PC with the sidebar the header is a part of the panel and takes nothing from the height.
+      var header = document.documentElement.classList.contains('pc-side') ? null : document.querySelector('.header');
       var availableHeight = window.innerHeight - (header ? header.getBoundingClientRect().height : 0) - (window.innerWidth <= 768 ? 120 : 156);
       if (!authReady || !manifest || document.hidden || performance.now() >= validAt || !['shown', 'empty'].includes(manifest.reason) || keyboardOpen() || availableHeight < 280 || window.innerHeight < (window.innerWidth <= 768 ? 500 : 480)) { hide(); return; }
       var width = window.innerWidth, maximum = capacity(width), mobile = width <= 768;
