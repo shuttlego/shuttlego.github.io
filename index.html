@@ -3282,6 +3282,8 @@
       font-family: inherit;
       box-sizing: border-box;
     }
+    /* Its own size: without one WebKit draws it 0px wide, and the button looked empty on an iPhone. */
+    .route-favorite-toggle .route-favorite-icon { flex: none; width: 20px; height: 20px; }
     .route-favorite-toggle:hover {
       background: #edf1ff;
       border-color: #6f81e8;
@@ -6587,6 +6589,7 @@
       .place-fav-name-sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto; transform: none; padding: 26px 20px calc(env(safe-area-inset-bottom) + 20px); border-radius: 20px 20px 0 0; animation: place-fav-up .22s cubic-bezier(.22, .8, .3, 1); }
       .place-fav-name-sheet::before { content: ''; position: absolute; top: 9px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: #d8dbe0; }
       .place-fav-name-sheet.over-keyboard { padding-bottom: 16px; }
+      body.place-fav-typing .map-controls { visibility: hidden; }
       @keyframes place-fav-up { from { transform: translateY(100%); } }
       @media (prefers-reduced-motion: reduce) { .place-fav-name-sheet { animation: none; } }
     }
@@ -10018,10 +10021,30 @@
         width: 6px; height: 6px; margin: -3px 2px 0 0; border: 0; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(45deg);
       }
       html.home-bar .header:not(.route-mode) .departure-route-kind-badge { position: static; order: -1; color: #6b7280; font-size: 11.5px; }
+      html.home-bar .header:not(.route-mode) .departure-trigger.has-route-kind .trigger-text { transform: none; }
+      /* The guide points at something in it: the card stays bright over the guide's dim layer, that part ringed. */
+      html.home-bar .header:not(.route-mode):has(.notice-spotlight-target) { z-index: 112; }
+      html.home-bar .header:not(.route-mode):has(.notice-spotlight-target),
+      html.home-bar .header:not(.route-mode):has(.notice-spotlight-target)::before,
+      html.home-bar .header:not(.route-mode):has(.notice-spotlight-target) * { pointer-events: none !important; }
+      html.home-bar .header:not(.route-mode) .notice-spotlight-target { border-radius: 10px; box-shadow: inset 0 0 0 2px #1428a0 !important; }
+      html.home-bar .header:not(.route-mode) .header-controls .notice-spotlight-target {
+        height: 29px; min-height: 0; margin-top: 5px; margin-bottom: 5px; border-radius: 6px; box-shadow: none !important; outline: 2px solid #1428a0; outline-offset: 3px;
+      }
+      html.home-bar .header:not(.route-mode) input.notice-spotlight-target { box-shadow: none !important; }
+      html.home-bar .header:not(.route-mode) .search-bar:has(input.notice-spotlight-target) { border-radius: 16px; box-shadow: inset 0 0 0 2px #1428a0; }
+      html.home-bar .map-controls:has(.notice-spotlight-target) .btn-arrival-report { visibility: hidden; }
+      /* A phone on its side: the round buttons in a row, as their column went up over the bar's menu. */
+      @media (min-width: 480px) and (max-height: 430px) {
+        html.home-bar .map-side-actions { flex-direction: row; align-items: center; }
+      }
+      /* A finger leaves :hover behind it: the name it last touched stays as the others. */
+      html.home-bar .home-restaurant-row:hover .home-favorite-title { color: #0f172a; }
       /* What shows at the map's top edge, and the home sheet at its highest, stay clear of it. */
       html.home-bar .map-wrap > .shuttle-message,
       html.home-bar .map-wrap > .shuttle-error-overlay,
       html.home-bar .map-wrap > .map-stops-notice { top: calc(var(--map-top-cover, 0px) + 12px); }
+      html.home-bar .map-wrap > .shuttle-error-overlay { width: max-content; word-break: keep-all; }   /* not half of the screen */
       /* 내 위치 with the mark it has over a route (.route-trip-locate-btn). */
       html.home-bar .btn-location { color: #111827; }
       html.home-bar .btn-location svg { display: none; }
@@ -10042,6 +10065,7 @@
       .results-panel.sheet-free .place-distance { color: #111827; font-weight: 600; }
       .results-panel.sheet-free .place-distance:not(.alone)::after { content: '\00b7'; margin: 0 5px; color: #94a3b8; font-weight: 400; }
       .results-panel.sheet-free .results-list.single-place .result-card:not(.selected) { display: none; }
+      .results-panel.sheet-free .result-card:not(.selected):hover { background: none; }   /* a finger leaves :hover behind it */
       .results-panel.sheet-free .results-list.single-place .result-card.selected {
         background: #fff;
         border-left-color: transparent;
@@ -10081,6 +10105,8 @@
        a route's own page (노선정보) comes up over the list in a sheet of its own. Step 2
        (body.route-steps-map): the chosen route over the whole map, its trip in the sheet, '<' over the map, the
        total time and the arrival at the very bottom. */
+    .map-edge-back { position: absolute; left: 0; top: 0; bottom: 0; width: 20px; z-index: 5; touch-action: pan-x; -webkit-tap-highlight-color: transparent; }
+    .map-edge-back[hidden] { display: none; }
     .route-steps-oneline, .route-trip-back-btn, .route-trip-footer, .route-trip-map-btns,
     .route-line, .route-line-close-btn, .route-line-bar, .route-line-sheet, .route-line-sheet-dim,
     .route-step-body, .route-step-trip, .route-share-gone { display: none; }
@@ -10089,6 +10115,7 @@
       /* Header, step 1: one box, 18px from the screen's edges. Its upper part (.route-mode-header) is white, its
          lower part (.header-left) the grey strip. */
       body.route-steps-list .header.route-mode { padding: 10px 18px; gap: 0; box-shadow: none; }
+      body.route-steps-list .results-placeholder { word-break: keep-all; }
       body.route-steps-list .header.route-mode .route-mode-header {
         grid-template-columns: minmax(0, 1fr) 46px; column-gap: 0; row-gap: 0; box-sizing: border-box;
         border: 1px solid #e3e6ea; border-bottom: 0; border-radius: 11px 11px 0 0; background: #fff;
@@ -10156,6 +10183,7 @@
         transform: rotate(45deg);
       }
       body.route-steps-list .departure-route-kind-badge { position: static; order: -1; color: #6b7280; font-size: 11.5px; }
+      body.route-steps-list .departure-trigger.has-route-kind .trigger-text { transform: none; }
       /* The list covers the screen under the header. */
       body.route-steps-list .results-panel {
         top: var(--route-steps-top, 120px); height: auto !important; max-height: none !important;
@@ -10205,6 +10233,9 @@
       /* Favorite and share beside the total; with a badge (환승, 지각 5분) a line of their own over it. */
       body.route-steps-list .route-option-card:not(.has-step-badges) .route-card-actions { position: absolute; top: 14px; right: 12px; z-index: 1; width: auto; margin: 0; }
       body.route-steps-list .route-option-card.has-step-badges .route-card-actions { margin: -4px -6px 4px 0; width: auto; }
+      /* Without a total (no arrival times for the route) they keep a line of their own: the trip's line went through them. */
+      body.route-steps-list .route-option-card:not(.has-step-badges):not(.has-time-summary) .route-card-actions { position: static; margin: -4px -6px 0 0; }
+      body.route-steps-list .route-option-card:not(.has-time-summary) .route-step-body { margin-top: 6px; }
       body.route-steps .route-option-card .btn-route-favorite,
       body.route-steps .route-option-card .btn-route-share { border: 0; background: transparent; color: #4b5563; padding: 4px 6px; }
       body.route-steps .route-option-card .route-time-summary-body { display: block; margin-top: 12px; }
@@ -10771,6 +10802,7 @@
         border-radius: 8px; background: #1428a0; color: #fff; font-size: 13px; font-weight: 700; line-height: 1.3;
         box-shadow: 0 2px 6px rgba(15, 23, 42, 0.28); opacity: 0; visibility: hidden; transition: opacity .18s ease, visibility 0s linear .18s;
       }
+      .route-name-time { white-space: nowrap; }
       .trip-route-bubble-text { max-width: 142px; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
       #map[data-trip-zoom="1"] .trip-route-bubble,
       #map[data-trip-zoom="2"] .trip-route-bubble { opacity: 1; visibility: visible; transition: opacity .18s ease; }
@@ -13270,6 +13302,10 @@
     html.menu-look .report-data-modal.menu-page .report-data-tabs .report-data-tab { height: 34px; padding: 0; border: 0; border-radius: 0; background: none; color: #6b7280; font-size: 14px; font-weight: 600; box-shadow: none; }
     html.menu-look .report-data-modal.menu-page .report-data-tabs .report-data-tab.active { color: #1428a0; box-shadow: inset 0 -2px 0 #1428a0; }
     html.menu-look .report-data-modal.menu-page .report-data-body { flex: 1 1 auto; min-height: 0; max-height: none; overflow: hidden auto; padding: 6px 16px calc(env(safe-area-inset-bottom) + 20px); }
+    html.menu-look .location-permission-message { word-break: keep-all; overflow-wrap: break-word; }
+    html.menu-look .report-data-modal.menu-page .community-rank-me { bottom: -20px; } /* flush with the edge: the padding above is 20px, not 18 */
+    /* The phone's own bar keeps the box off the edge: no row shows in the strip below it. */
+    html.menu-look .report-data-modal.menu-page .community-rank-me::after { content: ''; position: absolute; top: calc(100% + 1px); left: -1px; right: -1px; height: calc(env(safe-area-inset-bottom) + 1px); background: #fff; }
     html.menu-look .report-data-modal.menu-page :is(.report-history-chip, .report-history-filter-toggle) { height: 38px; padding: 0 16px; border: 0; border-radius: 19px; background: #f1f3f6; color: #374151; font: inherit; font-size: 15px; font-weight: 600; }
     html.menu-look .report-data-modal.menu-page :is(.report-history-chip, .report-history-filter-toggle).active { background: #1428a0; color: #fff; }
     html.menu-look .report-data-modal.menu-page .report-history-group.expanded { border-color: #c9d2f3; background: #fff; box-shadow: none; }
@@ -13319,6 +13355,14 @@
     @media (max-height: 699px) {
       .pc-rail-item { height: 44px; } .pc-rail-item > span:not(.pc-rail-avatar):not(.pc-rail-dot) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
       .pc-rail-logo { margin-bottom: 4px; }
+    }
+    /* A phone on its side: closer still, and what is left over scrolls. */
+    @media (max-height: 410px) {
+      .pc-rail { gap: 0 !important; padding-top: 5px !important; padding-bottom: 5px !important; overflow-y: auto; scrollbar-width: none; }
+      .pc-rail::-webkit-scrollbar { display: none; }
+      .pc-rail-logo, .pc-rail-logo img { width: 32px; height: 32px; border-radius: 9px; }
+      .pc-rail-item { flex: none; height: 36px; }
+      .pc-rail-avatar { width: 28px; height: 28px; font-size: 15px; }
     }
     html.pc-side .pc-fold {
       position: absolute; z-index: 5; left: calc(var(--pc-rail) + var(--pc-panel)); top: 50%; display: grid; place-items: center; width: 22px; height: 54px; margin-top: -27px; padding: 0;
@@ -13370,6 +13414,7 @@
       width: 6px; height: 6px; margin: -3px 2px 0 0; border: 0; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(45deg);
     }
     html.pc-side .header:not(.route-mode) .departure-route-kind-badge { position: static; order: -1; color: #6b7280; font-size: 11.5px; }
+    html.pc-side .header:not(.route-mode) .departure-trigger.has-route-kind .trigger-text { transform: none; }
     html.pc-side body.route-steps-list .header.route-mode { padding: 16px 16px 12px; }
 
     /* The results under it: no sheet, no handle. */
@@ -16012,9 +16057,16 @@
           try { localStorage.setItem(APP_PROMPT_SNOOZE_KEY, String(Date.now() + 24 * 3600 * 1000)); } catch (e) {}
         }
         if (sheet && sheet.parentNode) sheet.parentNode.removeChild(sheet);
+        if (appPromptDue) {
+          appPromptDue = false;
+          maybeShowOnboardingGuide();
+        }
       }
+      // From when the offer is on its way until it is closed: the first-visit guide waits for that, one thing at a time.
+      var appPromptDue = false;
       function showAppPrompt() {
         if (document.getElementById('appOpenPrompt')) return;
+        if (appPromptDue && onboardingGuideState.active) hideOnboardingGuide(false);
         var wrap = document.createElement('div');
         wrap.id = 'appOpenPrompt';
         wrap.className = 'app-open-prompt';
@@ -16040,6 +16092,7 @@
           try { until = Number(localStorage.getItem(APP_PROMPT_SNOOZE_KEY) || 0); } catch (e) {}
           if (until > Date.now()) return;
         }
+        appPromptDue = !!flags.mobile_search_screen;
         window.setTimeout(showAppPrompt, 800);
       }
       document.addEventListener('click', function(event) {
@@ -20700,6 +20753,12 @@
         var lines = historyItems.map(function(item) { return { keyword: true, item: item, at: getPlaceHistoryTimestampMs(item.searched_at) }; });
         // More keywords come with the scroll: a route older than the last one here waits for them.
         var from = authState.logged_in && historyHasMore && lines.length ? lines[lines.length - 1].at : 0;
+        var said = {};
+        lines = lines.filter(function(line) {   // one line a keyword: its own search just made is here too until the server's list has it
+          var word = 'k:' + normalizePlaceHistoryKeyword(line.item.keyword), first = !said[word];
+          said[word] = true;
+          return first;
+        });
         routeHistory.items.forEach(function(item) {
           var at = getPlaceHistoryTimestampMs(item.searched_at);
           if (at >= from) lines.push({ keyword: false, item: item, at: at });
@@ -25921,6 +25980,11 @@
         var viewportWidth = Math.max(320, window.innerWidth || document.documentElement.clientWidth || 0);
         var viewportHeight = Math.max(320, window.innerHeight || document.documentElement.clientHeight || 0);
         var margin = 12;
+        // Over the map with the home bar: under the whole bar, and beside the column of map buttons.
+        var overMap = viewportWidth <= 768 && document.documentElement.classList.contains('home-bar');
+        var bar = overMap && targetBtn.closest('.header:not(.route-mode)');
+        var beside = overMap && !!targetBtn.closest('.map-controls');
+        noticeSpotlightBubble.style.width = beside ? Math.min(360, Math.round(rect.left) - 14 - margin) + 'px' : '';
         var bubbleRect = noticeSpotlightBubble.getBoundingClientRect();
         var bubbleWidth = Math.max(180, bubbleRect.width || 0);
         var bubbleHeight = Math.max(80, bubbleRect.height || 0);
@@ -25929,14 +25993,19 @@
         var placement = 'right';
         var arrowOffset = 24;
 
-        if (viewportWidth <= 768) {
+        if (beside) {
+          placement = 'left';
+          left = rect.left - bubbleWidth - 14;
+          top = clampNoticeSpotlight(rect.top + (rect.height - bubbleHeight) / 2, margin, viewportHeight - bubbleHeight - margin);
+          arrowOffset = clampNoticeSpotlight(rect.top + rect.height / 2 - top - 7, 16, bubbleHeight - 24);
+        } else if (viewportWidth <= 768) {
           placement = 'bottom';
           left = clampNoticeSpotlight(
             rect.right - bubbleWidth,
             margin,
             viewportWidth - bubbleWidth - margin
           );
-          top = rect.bottom + 10;
+          top = (bar ? bar.getBoundingClientRect().bottom : rect.bottom) + 10;
           if ((top + bubbleHeight + margin) > viewportHeight) {
             placement = 'top';
             top = rect.top - bubbleHeight - 10;
@@ -26222,7 +26291,7 @@
       }
 
       function shouldShowOnboardingGuide() {
-        if (getOnboardingGuideSteps().length === 0) return false;
+        if (appPromptDue || getOnboardingGuideSteps().length === 0) return false;
         if (pendingSharedRouteToken || sharedRouteState.active || favoriteRouteState.active) return false;
         if (lastPlace || activeTransitPickerState) return false;
         if (searchInput && String(searchInput.value || '').trim()) return false;
@@ -26559,6 +26628,50 @@
         // false when a listener prevented the default, as with any dispatched event
         return target.dispatchEvent(event);
       }
+      // A mark on the map that keeps the end of a tap to itself (a bus, a bubble's X), or that is gone by then, leaves the
+      // map in the middle of a drag: the next finger, on the sheet say, moved the map. The map is told that the touch is over.
+      function bindMapTouchRelease(container) {
+        var held = null;   // the finger the map has seen go down
+        function release() {
+          if (!held) return;
+          var event = new Event('touchcancel'), touch = held;
+          held = null;
+          Object.defineProperty(event, 'touches', { value: [] });
+          Object.defineProperty(event, 'targetTouches', { value: [] });
+          Object.defineProperty(event, 'changedTouches', { value: [touch] });
+          document.dispatchEvent(event);
+        }
+        // Before the map hears of a new first finger. Then, on the container, that it has.
+        window.addEventListener('touchstart', function(e) { if (e.touches.length === 1) release(); }, { capture: true, passive: true });
+        container.addEventListener('touchstart', function(e) { if (e.touches.length === 1) held = e.touches[0]; }, { passive: true });
+        ['touchend', 'touchcancel'].forEach(function(type) {
+          document.addEventListener(type, function(e) { if (!e.touches.length) held = null; }, { passive: true });   // the map's own listener is here too
+          window.addEventListener(type, function(e) { if (held && !e.touches.length) setTimeout(release, 0); }, { capture: true, passive: true });
+        });
+      }
+      // A swipe from an iPhone's left edge goes back, but not where it starts on the map: the map takes every touch from the
+      // browser (touch-action: none). A clear strip along the map's edge leaves them to it while there is a step to go back.
+      function bindMapEdgeBack(container) {
+        if (!/iPhone|iPod/i.test(String(window.navigator.userAgent || ''))) return;
+        var strip = document.createElement('div');
+        strip.className = 'map-edge-back';
+        strip.hidden = true;
+        // A tap goes on to what lies under it: a bus, a pin.
+        strip.addEventListener('click', function(e) {
+          var under = document.elementsFromPoint(e.clientX, e.clientY).filter(function(el) { return container.contains(el); })[0];
+          if (under) under.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY }));
+        });
+        container.parentNode.insertBefore(strip, container.nextSibling);
+        syncMapEdgeBack.strip = strip;
+        window.addEventListener('popstate', function() { setTimeout(syncMapEdgeBack, 0); });
+        syncMapEdgeBack();
+      }
+      // With nothing open, or with the old look, the edge is the map's as ever.
+      function syncMapEdgeBack() {
+        if (!syncMapEdgeBack.strip) return;
+        syncMapEdgeBack.strip.hidden = !(historyLayers.installed && historyStateDepth(window.history.state) > 0 &&
+          document.documentElement.classList.contains('home-bar'));
+      }
       function bindMapMouseAsTouch(container) {
         if (!container || container.getAttribute('data-mouse-as-touch') === '1' || !mapNeedsMouseAsTouch()) return false;
         container.setAttribute('data-mouse-as-touch', '1');
@@ -26604,6 +26717,8 @@
         var options = { center: center, level: 5 };
         map = new kakao.maps.Map(mapContainer, options);
         bindMapMouseAsTouch(mapContainer);
+        bindMapTouchRelease(mapContainer);
+        bindMapEdgeBack(mapContainer);
         reportNativeLocationMilestone('map_ready', '');
         var initialNativeLocation = readAndroidNativeLocationSnapshot();
         if (initialNativeLocation) {
@@ -30026,8 +30141,8 @@
         return inner + (pcReportPage() === 'rank' || notif.open || board.open || !pcMore.hidden ? 1 : 0);
       }
       // A place's bubble on the map of the first screen (a saved place, a spot): Back closes it, as it does a stop's.
-      function pcBubbleDepth() {
-        return pcSideOn() && bubbleOverlay && !mapStops.active && !mapStopSheet.open && !routeSteps.step && !isPlaceSearchResultsState() &&
+      function homeBubbleDepth() {
+        return (pcSideOn() || placeFavOn() && isPhone()) && bubbleOverlay && !mapStops.active && !mapStopSheet.open && !routeSteps.step && !isPlaceSearchResultsState() &&
           !(routeOptionsWrap && routeOptionsWrap.classList.contains('show')) ? 1 : 0;
       }
       function closePcTopPage() {
@@ -31606,6 +31721,8 @@
         var view = window.visualViewport, under = isPhone() && view ? Math.max(0, Math.round(window.innerHeight - view.offsetTop - view.height)) : 0;
         placeFav.sheet.form.style.bottom = under ? under + 'px' : '';
         placeFav.sheet.form.classList.toggle('over-keyboard', under > 80);
+        // A page made lower by the keyboard (Android) pushes the map's buttons up over the search box.
+        document.body.classList.toggle('place-fav-typing', isPhone() && window.innerHeight < placeFav.sheet.tall - 80);
       }
       function openPlaceFavNameSheet(target) {
         var sheet = ensurePlaceFavNameSheet(), fields = target.fields, fav = target.fav, route = target.route;
@@ -31621,6 +31738,7 @@
         sheet.submit.disabled = false;
         countPlaceFavName();
         sheet.dim.classList.add('show');
+        sheet.tall = window.innerHeight;
         placePlaceFavNameSheet();
         sheet.input.focus({ preventScroll: true });
         sheet.input.select();
@@ -31643,6 +31761,7 @@
         sheet.target = null;
         sheet.input.blur();
         sheet.dim.classList.remove('show');
+        setTimeout(function() { if (!sheet.target) document.body.classList.remove('place-fav-typing'); }, 400);   // once the keyboard is down
       }
       function submitPlaceFavName() {
         var sheet = placeFav.sheet, target = sheet.target;
@@ -32414,9 +32533,18 @@
         if (overlays.length === 0) return;
         var bounds = new kakao.maps.LatLngBounds();
         overlays.forEach(function(o) { bounds.extend(o.getPosition()); });
-        var cover = mapTopCover();
-        if (cover) map.setBounds(bounds, cover + 48, 32, 32, 32);   // the pins under the header's edge, not behind it
+        var cover = mapTopCover(), under = placePinsSheetCover(cover);
+        // The pins between the header's edge and the sheet, not behind either.
+        if (cover || under) map.setBounds(bounds, cover + 48, 32, under + (mapContainer.clientHeight - cover - under < 160 ? 12 : 32), 32);
         else map.setBounds(bounds);
+      }
+      // How much of the phone's map the place results' sheet, half way up, will cover. A screen too low to
+      // hold the pins above it: 0, the whole map as before.
+      function placePinsSheetCover(top) {
+        if (!mobilePlaceResultsOn() || !isPhone() || !resultsPanel || !mapContainer) return 0;
+        var box = mapContainer.getBoundingClientRect();
+        var under = Math.round(box.bottom - ((window.innerHeight || 0) - placeSheetBottom() - placeSheetBounds().mid));
+        return under > 0 && box.height - top - under >= 100 ? under : 0;
       }
 
       function panTo(lat, lng, options) {
@@ -48068,9 +48196,15 @@
             var lng = parseFloat(p.x);
             addMarker(lat, lng, i);
           });
-          fitBounds();
         }
+        // On the phone's new results the pins fit under the results' own header, not the taller one of the routes.
+        var fitUnderResults = mobilePlaceResultsOn() && isPhone();
+        if (!fitUnderResults) fitBounds();
         showPlaceResultsView();
+        if (fitUnderResults) {
+          fitBounds();
+          hideShuttleErrorOverlay();   // read on the list already; there it stood behind the list
+        }
         if (places.length > 0) {
           resultsPanelState = 'places';
           setResultsBackButtonVisible(true);
@@ -48382,11 +48516,11 @@
           });
       }
 
-      function showEmptyResults() {
+      function showEmptyResults(message) {
         resultsPanelState = 'empty';
         setResultsBackButtonVisible(true);
         resultsPlaceholder.style.display = 'block';
-        resultsPlaceholder.textContent = '검색 결과가 없습니다.';
+        resultsPlaceholder.textContent = message || '검색 결과가 없습니다.';
         resultsList.style.display = 'none';
         resultsList.innerHTML = '';
         syncPlaceSheetMode();
@@ -48484,7 +48618,8 @@
               is_mobile: isPhone() ? 1 : 0
             });
             showPlaceResultsView();
-            showEmptyResults();
+            // The request did not come back: not the same as a place that is not there.
+            showEmptyResults(mobileSearchScreenEnabled() ? '검색하지 못했습니다. 인터넷 연결을 확인해 주세요.' : '');
           });
       }
 
@@ -49412,7 +49547,7 @@
             (next && next.type !== 'walk' ? ' goes-on' : '');
           if (part.type === 'bus') {
             var name = names[shuttle++];
-            if (name) nameHtml += '<span class="route-bar-name" data-part="' + i + '">' + escapeHtml(name).replace(/([\/_,·])(?=.)/g, '$1<wbr>') + '</span>';
+            if (name) nameHtml += '<span class="route-bar-name" data-part="' + i + '">' + routeNamePiecesHtml(name) + '</span>';
           }
           return '<div class="' + classes + '" style="flex:' + place.width + ' 1 0' + (part.type === 'subway' ? ';' + buildSubwayLineCssVariables(part.subway) : '') + '">' +
             (place.icon ? (part.type === 'bus' ? ROUTE_STEP_BUS_ICON : '<span class="route-step-icon ' + part.type + '" aria-hidden="true"></span>') : '') +
@@ -50206,7 +50341,7 @@
         // The card is drawn again while it opens: the opening goes on from where it was.
         var opening = mode.open ? Date.now() - option.__tripPolicyAt : 0;
         // On foot, also when no bus or train was found; not while they are looked up.
-        var walk = mode.transitOn || mode.loading ? '' : mode.walkText;
+        var walk = mode.transitOn || mode.loading || mode.walkText === '도보' ? '' : mode.walkText;   // a walk with no minutes: its button says it
         return '<div class="route-trip-mode-row">' + buildRouteStepModeButtonsHtml(mode, isDepart, '도보') +
             (mode.open ? '<span class="route-trip-policy' + (opening < 260 ? ' is-opening" style="animation-delay:-' + opening + 'ms' : '') + '">' +
               buildRouteStepPolicyHtml(option, mode.state, '지하철') + '</span>' : '') + '</div>' +
@@ -50862,7 +50997,13 @@
         if (leaveRouteLineStep()) return true;
         if (pcSideOn()) { goBackFromRouteOptions(); return true; }
         // A shared route came straight to its trip: behind it is the home screen, no list.
-        if (sharedRouteState.active || sharedRouteGone) { goBackFromRouteOptions(); return true; }
+        if (sharedRouteState.active || sharedRouteGone) {
+          var nothingShown = !sharedRouteState.active;
+          goBackFromRouteOptions();
+          // The map never went anywhere for a link that is gone: to where the app starts otherwise.
+          if (nothingShown) scheduleStartupCurrentLocation();
+          return true;
+        }
         showRouteStepsList();
         var selected = routeOptionsWrap && routeOptionsWrap.querySelector('.route-option-card.selected');
         var option = selected ? getCurrentRouteOptionForCard(selected) : null;
@@ -51009,7 +51150,7 @@
           anchor.className = 'shuttle-label-anchor trip-route-anchor';
           // A long name goes on in a second line, best after one of its own separators.
           anchor.innerHTML = '<div class="trip-route-bubble" data-side="r"><span class="trip-route-bubble-text">' +
-            escapeHtml(ride.name).replace(/([\/_,·])(?=.)/g, '$1<wbr>') + '</span></div>';
+            routeNamePiecesHtml(ride.name) + '</span></div>';
           // Each shuttle has a page of its own to open.
           var target = !selectedCard ? null : legs ? { trip_leg: rideIndex } : getOptionLabelHighlightTarget(option, isDepart, isDepart ? 1 : 0);
           if (target) {
@@ -51368,6 +51509,12 @@
             if (own.width) taken.push(box(at.x * apart + own.left - hung.left, at.y * apart + own.top - hung.top, own.width, own.height));
           });
         });
+        // The round buttons over the map: a bubble under one could not be read, nor tapped where they lie.
+        var buttons = [], frame = resting ? mapContainer.getBoundingClientRect() : null;
+        if (frame) document.querySelectorAll('.route-trip-map-btn, .route-trip-back-btn, .route-line-close-btn').forEach(function(button) {
+          var own = button.getBoundingClientRect();
+          if (own.width && getComputedStyle(button).visibility !== 'hidden' && button.getAttribute('aria-hidden') !== 'true') buttons.push(box(own.left - frame.left - 4, own.top - frame.top - 4, own.width + 8, own.height + 8));
+        });
         function free(own) { return !pins.concat(taken).some(function(other) { return hits(own, other); }); }
         // Under its stop, or over it when something is there already.
         function showName(stop) {
@@ -51397,14 +51544,17 @@
             var top = side.length === 1 ? y - 7 - size.h / 2 : (side.charAt(0) === 't' ? y - above - size.h : y + below);
             var own = box(left, top, size.w, size.h);
             var cost = order * 0.5 - (side === bubble.side ? 3 : 0);
-            pins.concat(taken).forEach(function(other) { if (hits(own, other)) cost += 40; });
+            pins.concat(taken, buttons).forEach(function(other) { if (hits(own, other)) cost += 40; });
             bubble.line.forEach(function(point) {
               var px = x + point.x * apart, py = y + point.y * apart;
               if (px > own.l - 4 && px < own.r + 4 && py > own.t - 4 && py < own.b + 4) cost += apart;
             });
             // Only while the stop itself is in sight: a map moved away from it does not turn its bubble.
             if (visible && x > visible.left && x < visible.right && y > visible.top && y < visible.bottom &&
-                (own.l < visible.left || own.r > visible.right || own.t < visible.top || own.b > visible.bottom)) cost += 60;
+                (own.l < visible.left || own.r > visible.right || own.t < visible.top || own.b > visible.bottom)) {
+              // In the map's margin, but whole: better than over the line or under a button.
+              cost += own.l >= 2 && own.r <= mapContainer.clientWidth - 2 && own.t >= visible.top && own.b <= visible.bottom ? 12 : 60;
+            }
             if (!best || cost < best.cost) best = { side: side, cost: cost, box: own };
           });
           if (bubble.side !== best.side) { bubble.side = best.side; bubble.el.setAttribute('data-side', best.side); }
@@ -51506,6 +51656,10 @@
           last = { x: x, y: y };
         }
         return out;
+      }
+      // Where a route's name may go on in the next line: after its own separators, not within a time (left alone, WebKit broke 07:10 and not the hyphen).
+      function routeNamePiecesHtml(name) {
+        return escapeHtml(name).replace(/([\/_,·\]-])(?=.)/g, '$1<wbr>').replace(/\d{1,2}:\d{2}/g, '<span class="route-name-time">$&</span>');
       }
       // A name in two lines leaves its box as wide as the longer line, not as wide as a line may be.
       function fitRouteTripBubble(bubble) {
@@ -54190,7 +54344,10 @@
           el.classList.toggle('sub', opts.page === 'reports');
         });
         reportDataModal.setAttribute('aria-label', opts.ariaLabel || (opts.htmlTitle ? '제보 내역' : String(title || '상세 내역')));
-        if (reportDataTabs) reportDataTabs.removeAttribute('role');
+        if (reportDataTabs) {
+          reportDataTabs.removeAttribute('role');
+          reportDataTabs.classList.remove('stacked');  // the ranking's: the next window's tabs stood one under another
+        }
         hideEtaFloatingTooltip();
         reportDataBody.innerHTML = buildLoadingStateHtml('report-empty-state', '불러오는 중...');
         if (opts.htmlTitle) {
@@ -54293,6 +54450,7 @@
           for (var depth = have + 1; depth <= open; depth++) {
             try { window.history.pushState({ sgDepth: depth }, ''); } catch (e) { return; }
           }
+          syncMapEdgeBack();
         } else if (open < have) {
           // Layers were closed on the page itself: drop their entries. That pop closes nothing.
           historyLayers.ignore += 1;
@@ -54322,10 +54480,24 @@
         window.addEventListener('popstate', onPop);
         setTimeout(function() { window.removeEventListener('popstate', onPop); leave(); }, 800);  // no answer: leave anyway
       }
+      // WebKit empties a field with autocomplete="off" when it brings back a page that was left (a shared link opened in
+      // the app, then Back), just after the page is shown: the places' names go in again.
+      function putBackPlaceTexts() {
+        [searchInput, routeTopPlaceLabel, routeBottomPlaceLabel].forEach(function(field, i) {
+          var text = (historyLayers.placeTexts || [])[i];
+          if (field && text && !field.value) field.value = text;
+        });
+      }
       function installHistoryLayers() {
         historyLayers.installed = true;
         // Back from the page we left for (restored from the back/forward cache): sync again.
-        window.addEventListener('pageshow', function() { historyLayers.leaving = false; });
+        window.addEventListener('pageshow', function(event) {
+          historyLayers.leaving = false;
+          if (event && event.persisted) { putBackPlaceTexts(); setTimeout(putBackPlaceTexts, 0); setTimeout(putBackPlaceTexts, 150); }
+        });
+        window.addEventListener('pagehide', function() {
+          historyLayers.placeTexts = [searchInput, routeTopPlaceLabel, routeBottomPlaceLabel].map(function(field) { return field ? field.value : ''; });
+        });
         // Loaded again on an entry of an earlier load (reload, tab restore): nothing is open now.
         var stale = historyStateDepth(window.history.state);
         if (stale > 0) {
@@ -54434,7 +54606,7 @@
             if (LAYERS[i][0] === 'routeHeaderBackBtn' && closePcTopPage()) return true;
             // #97: the stops on the map (and an open stop bubble) are above the result panel.
             if (LAYERS[i][0] === 'routeHeaderBackBtn' && closeMapStopsLayer()) return true;
-            if (LAYERS[i][0] === 'routeHeaderBackBtn' && pcBubbleDepth()) { closeBubble(); return true; }
+            if (LAYERS[i][0] === 'routeHeaderBackBtn' && homeBubbleDepth()) { closeBubble(); return true; }
             // The phone's route results in two steps: the map goes back to the list, the list (X) to the places.
             if (LAYERS[i][0] === 'routeHeaderBackBtn' && routeSteps.step) {
               if (!leaveRouteStepMap()) document.getElementById('routeHeaderBackBtn').click();
@@ -54479,7 +54651,7 @@
             var backdrop = backdropId ? document.getElementById(backdropId) : null;
             if (backdrop ? shown(backdrop) : (button && shown(button))) depth += 1;
           }
-          return depth + panelDepth() + mapStopsDepth() + placeFavLayerDepth() + pcPageDepth() + pcBubbleDepth();
+          return depth + panelDepth() + mapStopsDepth() + placeFavLayerDepth() + pcPageDepth() + homeBubbleDepth();
         }
         historyOpenDepth = openDepth;
         function handleBack() {
