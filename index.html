@@ -13496,15 +13496,6 @@
     html.pc-side .place-history-popover.screen { left: var(--pc-rail); right: auto; width: var(--pc-panel); z-index: 14; }
     html.pc-side .place-history-popover.screen .place-history-item:hover { background: #f8fafc; }
     html.pc-side .results-panel .home-section-more { white-space: nowrap; }
-    .home-board-list { margin: 0 14px; padding: 0 14px; border: 1px solid #e3e6ea; border-radius: 16px; background: #fff; box-shadow: 0 6px 18px rgba(15, 23, 42, .06); }
-    .home-board-item {
-      display: flex; align-items: center; gap: 10px; width: 100%; height: 46px; padding: 0; border: 0; background: none; color: #111827; font: inherit; text-align: left; cursor: pointer;
-    }
-    .home-board-item + .home-board-item { border-top: 1px solid #eceef1; }
-    .home-board-item b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 600; }
-    .home-board-item:hover b { color: #1428a0; }
-    .home-board-item i { font-style: normal; font-size: 12.5px; font-weight: 700; color: #1428a0; font-variant-numeric: tabular-nums; }
-    .home-board-item span { font-size: 12.5px; color: #6b7280; white-space: nowrap; }
 
     /* The map's buttons: the star, the stops, my location. The rest is in the sidebar. */
     html.pc-side .map-controls { right: 16px; bottom: 26px; }
@@ -19492,47 +19483,6 @@
         return card;
       }
 
-      // The PC panel's home: the board's three newest posts, from the first-screen bundle (or one request).
-      var HOME_BOARD_POSTS = 3;
-      function appendHomeBoardSection() {
-        if (!boardEnabled()) return;
-        var posts = (board.homePosts || []).filter(function(post) { return !post.pinned; }).slice(0, HOME_BOARD_POSTS);
-        if (!board.homePosts) loadHomeBoardPosts();
-        if (!posts.length) return;
-        appendHomeSectionHeading(resultsList, '익명 게시판', '', {
-          iconHtml: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>',
-          iconClass: 'recent', moreLabel: '전체 보기', onMore: function() { if (openBoard({ user: true })) showBoardView('list'); }
-        });
-        var list = document.createElement('div');
-        list.className = 'home-board-list';
-        posts.forEach(function(post) {
-          var row = document.createElement('button');
-          row.type = 'button';
-          row.className = 'home-board-item';
-          row.innerHTML = '<b>' + escapeHtml(post.title || '') + '</b>' +
-            (boardNum(post.comment_count) ? '<i aria-label="댓글 ' + boardNum(post.comment_count) + '개">' + boardNum(post.comment_count) + '</i>' : '') +
-            '<span>' + escapeHtml(formatBoardAgo(post.created_at)) + '</span>';
-          row.addEventListener('click', function() { if (openBoard({ user: true })) openBoardPost(post.id); });
-          list.appendChild(row);
-        });
-        resultsList.appendChild(list);
-      }
-      function loadHomeBoardPosts() {
-        if (board.homeAsked || !window.__SG_FLAGS) return;
-        board.homeAsked = true;
-        var boot = window.__SG_BOOT && window.__SG_BOOT.promise;
-        (boot || Promise.resolve()).catch(function() {}).then(function() {
-          if (board.homePosts) return null;
-          return fetchJson(API_BASE + BOARD_LIST_PATH).then(function(result) {
-            if (result.ok && result.data && Array.isArray(result.data.posts)) keepHomeBoardPosts(result.data.posts);
-          });
-        }).catch(function() {});
-      }
-      function keepHomeBoardPosts(posts) {
-        board.homePosts = posts;
-        if (pcSideOn()) refreshIdleFavoritesPanelIfVisible();
-      }
-
       function renderRecentFavoritesHomePanel() {
         if (!resultsList || !resultsPlaceholder || !panelTitle) return;
         // The home is about the selected sites. A selection changed while another view was on
@@ -19573,8 +19523,6 @@
           recentEmptyCard.textContent = '최근 검색이 아직 없습니다.';
           resultsList.appendChild(recentEmptyCard);
         }
-
-        if (pcSideOn()) appendHomeBoardSection();
 
         appendHomeSectionHeading(
           resultsList,
@@ -28622,7 +28570,6 @@
         var entry = data && data.responses ? data.responses[BOARD_LIST_PATH] : null;
         if (!entry || Number(entry.status || 200) !== 200 || !entry.body || !Array.isArray(entry.body.posts)) return;
         board.bootList = { body: entry.body, at: Date.now() };
-        keepHomeBoardPosts(entry.body.posts);
       }
       function boardTakeBootList() {
         var kept = board.bootList;
@@ -28642,7 +28589,6 @@
             var data = result.data || {};
             var posts = Array.isArray(data.posts) ? data.posts : [];
             board.posts = reset ? posts : board.posts.concat(posts);
-            if (reset) keepHomeBoardPosts(posts);
             board.nextCursor = data.next_cursor ? String(data.next_cursor) : null;
             board.loadedAt = Date.now();
             boardNoteLatest(data.latest_post_id);
