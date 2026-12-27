@@ -16166,7 +16166,9 @@
         document.body.appendChild(wrap);
         // Only its own words close it: a tap beside the card does nothing, on the card or on the page.
         wrap.querySelector('[data-app-prompt-close]').addEventListener('click', function() { closeAppPrompt(wrap, true); });
-        wrap.firstChild.focus();   // the card, not its button: no ring is drawn around a button nobody chose
+        // The card, not its button: no ring is drawn around a button nobody chose. Without scrolling: a chat app's browser
+        // may take the lower part of its window for covered, and would pull the whole page up to show the card there.
+        wrap.firstChild.focus({ preventScroll: true });
       }
       function maybeShowAppPrompt() {
         var flags = window.__SG_FLAGS || {};
