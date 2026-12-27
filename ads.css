@@ -36,11 +36,11 @@
 .ad-report-choices[hidden] { display: none; }
 .ad-dialog .ad-report-result { color: #64748b; font-size: 13px; }
 @media (max-width: 768px) {
-  .ads-bottom { padding: 4px 8px calc(4px + env(safe-area-inset-bottom)); gap: 0; }
+  .ads-bottom { padding: 4px 8px calc(4px + var(--safe-bottom, 0px)); gap: 0; }
   .ads-bottom .ad-link { aspect-ratio: 6 / 1; }
   .ads-empty .ad-inquiry { min-height: 44px; gap: 8px; font-size: 12px; }
-  .results-panel { bottom: var(--ad-reserved-height); max-height: calc((100dvh - var(--ad-reserved-height)) * .85); }
-  .results-panel.sheet-half { height: calc((100dvh - var(--ad-reserved-height)) * .5); }
-  .results-panel.sheet-full { height: calc((100dvh - var(--ad-reserved-height)) * .85); }
-  .account-menu { bottom: calc(var(--ad-reserved-height) + env(safe-area-inset-bottom) + 10px); }
+  .results-panel { --sheet-room: calc(100dvh - var(--ad-reserved-height) - var(--edge-top, 0px) - var(--sheet-bottom, 0px)); bottom: var(--ad-reserved-height); max-height: calc(var(--sheet-room) * .85 + var(--sheet-bottom, 0px)); }
+  .results-panel.sheet-half { height: calc(var(--sheet-room) * .5 + var(--sheet-bottom, 0px)); }
+  .results-panel.sheet-full { height: calc(var(--sheet-room) * .85 + var(--sheet-bottom, 0px)); }
+  .account-menu { bottom: calc(var(--ad-reserved-height) + var(--safe-bottom, 0px) + 10px); }
 }
