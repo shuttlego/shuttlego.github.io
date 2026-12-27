@@ -14411,6 +14411,53 @@
       var ENV = window.__SHUTTLE_ENV;
       var API_BASE = ENV.API_BASE;
       var adsController = null;
+      // ── an answer is not drawn under a finger (switch: answers_wait_for_tap) ──
+      // What changes on the screen between a finger's down and its click loses the click: the row touched is another one by
+      // then, and an iPhone gives no click at all once something new shows. So the answers of the server wait for the click.
+      // A finger that moves, stays or scrolls makes none: they go on at once.
+      var TAP_LONG_MS = 700, TAP_CLICK_MS = 400;   // the click comes within some tens of ms after the finger is up
+      var tap = { id: null, x: 0, y: 0, timer: 0, waiting: [] };
+      function endTap() {
+        clearTimeout(tap.timer);
+        tap.id = null;
+        tap.waiting.splice(0).forEach(function(go) {
+          try { go(); } catch (e) { setTimeout(function() { throw e; }, 0); }   // the others wait for it no less
+        });
+      }
+      function whenTapped(go) { if (tap.id === null) go(); else tap.waiting.push(go); }
+      function holdAnswerForTap(response) {
+        if (!response || typeof response.json !== 'function' || !(window.__SG_FLAGS && window.__SG_FLAGS.answers_wait_for_tap)) return response;
+        var json = response.json;
+        response.json = function() {
+          return json.call(response).then(function(data) {
+            return tap.id === null ? data : new Promise(function(resolve) { whenTapped(function() { resolve(data); }); });
+          });
+        };
+        return response;
+      }
+      window.addEventListener('pointerdown', function(e) {
+        if (!(window.__SG_FLAGS && window.__SG_FLAGS.answers_wait_for_tap)) return;
+        if (!e.isPrimary) { endTap(); return; }   // two fingers: a pinch
+        clearTimeout(tap.timer);
+        tap.id = e.pointerId;
+        tap.x = e.clientX;
+        tap.y = e.clientY;
+        tap.timer = setTimeout(endTap, TAP_LONG_MS);
+      }, { capture: true, passive: true });
+      window.addEventListener('pointermove', function(e) {
+        if (tap.id === e.pointerId && Math.abs(e.clientX - tap.x) + Math.abs(e.clientY - tap.y) > 12) endTap();
+      }, { capture: true, passive: true });
+      window.addEventListener('pointercancel', endTap, { capture: true, passive: true });
+      window.addEventListener('pointerup', function(e) {
+        if (tap.id !== e.pointerId) return;
+        clearTimeout(tap.timer);
+        tap.timer = setTimeout(endTap, TAP_CLICK_MS);
+      }, { capture: true, passive: true });
+      window.addEventListener('click', function() {
+        if (tap.id === null) return;
+        clearTimeout(tap.timer);
+        tap.timer = setTimeout(endTap, 0);   // after what the click itself does
+      }, { capture: true, passive: true });
       var nativeFetch = window.fetch.bind(window);
       window.fetch = function(input, init) {
         var nextInit = init ? Object.assign({}, init) : {};
@@ -14438,7 +14485,7 @@
               if (typeof updateAccountMenuUi === 'function') updateAccountMenuUi();
             }
           } catch (e) {}
-          return response;
+          return holdAnswerForTap(response);
         });
       };
       var mapContainer = document.getElementById('map');
@@ -19964,7 +20011,8 @@
           return;
         }
 
-        if (routeFavoritesModalLoading) {
+        var items = shownRouteFavorites();
+        if (routeFavoritesModalLoading && !(editing && items.length)) {
           var loadingEl = document.createElement('div');
           loadingEl.className = 'route-favorites-loading';
           loadingEl.innerHTML = buildLoadingHtml('즐겨찾기를 불러오는 중입니다...');
@@ -19972,7 +20020,7 @@
           return;
         }
 
-        if (!Array.isArray(routeFavoritesModalItems) || routeFavoritesModalItems.length === 0) {
+        if (items.length === 0) {
           if (withPlaces) { appendPlaceFavEmpty(body, '저장한 노선이 없습니다', '노선을 찾은 뒤 ☆을 누르면 여기에 모입니다.'); return; }
           var emptyEl = document.createElement('div');
           emptyEl.className = 'route-favorites-empty';
@@ -19981,7 +20029,7 @@
           return;
         }
 
-        routeFavoritesModalItems.forEach(function(item) {
+        items.forEach(function(item) {
           var favorite = item || {};
           var row = document.createElement('div');
           row.className = 'route-favorite-item ' + (favorite.available === false ? 'unavailable' : 'available');
@@ -20001,14 +20049,15 @@
           favoriteBtn.setAttribute('aria-label', '즐겨찾기 해제');
           favoriteBtn.setAttribute('title', '즐겨찾기 해제');
           favoriteBtn.innerHTML = getRouteFavoriteIconHtml(true);
+          var remove = function() {
+            return favorite.favorite_kind === 'shuttle_transfer'
+              ? deleteTransferFavoriteEntry(favorite.favorite_id, favorite.journey_template_id, favoriteBtn)
+              : deleteRouteFavoriteEntry(favorite.route_id, favoriteBtn, favorite.route_uuid);
+          };
           favoriteBtn.addEventListener('click', function(evt) {
             evt.preventDefault();
             evt.stopPropagation();
-            if (favorite.favorite_kind === 'shuttle_transfer') {
-              deleteTransferFavoriteEntry(favorite.favorite_id, favorite.journey_template_id, favoriteBtn);
-            } else {
-              deleteRouteFavoriteEntry(favorite.route_id, favoriteBtn, favorite.route_uuid);
-            }
+            remove();
           });
           if (!editing) nameRow.appendChild(favoriteBtn);
 
@@ -20016,7 +20065,7 @@
           name.className = 'route-favorite-name';
           name.textContent = ownName || String(favorite.route_name || '노선');
           nameRow.appendChild(name);
-          if (editing) nameRow.appendChild(buildRouteFavoriteEditButtons(favorite, name.textContent, favoriteBtn));
+          if (editing) nameRow.appendChild(buildRouteFavoriteEditButtons(favorite, name.textContent, remove));
 
           (editing ? [] : getRouteFavoriteBadgeInfos(favorite)).forEach(function(badgeInfo) {
             var badge = document.createElement('span');
@@ -20072,7 +20121,7 @@
         modalRef.modal.classList.toggle('with-places', placeFavOn());
         modalRef.body.classList.toggle('places', placeFavOn() && (places || !authState.logged_in));
         if (!placeFavOn() || !authState.logged_in) return;
-        var routes = Array.isArray(routeFavoritesModalItems) ? routeFavoritesModalItems.length : 0;
+        var routes = shownRouteFavorites().length;
         modalRef.modal.insertBefore(buildPlaceFavBar(
           [['place', '장소' + (placeFav.loadedAt ? ' ' + placeFav.items.length : '')], ['route', '노선' + (routeFavoritesModalLoading && !routes ? '' : ' ' + routes)]],
           placeFav.menuTab, placeFav.menuEdit, function(tab) {
@@ -20085,12 +20134,29 @@
             renderRouteFavoritesModalBody();
           } : null), modalRef.body);
       }
-      function buildRouteFavoriteEditButtons(favorite, name, removeButton) {
+      function routeFavoriteGoneKey(favorite) {
+        return favorite.favorite_kind === 'shuttle_transfer' ? 't' + favorite.favorite_id : 'r' + normalizeRouteFavoriteId(favorite.route_id);
+      }
+      // The saved routes without the one being taken off in 편집: it leaves within the tap, as a place does (removePlaceFav).
+      function shownRouteFavorites() {
+        return (Array.isArray(routeFavoritesModalItems) ? routeFavoritesModalItems : []).filter(function(item) { return !placeFav.routesGone[routeFavoriteGoneKey(item || {})]; });
+      }
+      function buildRouteFavoriteEditButtons(favorite, name, remove) {
         var box = document.createElement('span');
         box.className = 'place-fav-go';
         box.innerHTML = '<button type="button" class="pencil" aria-label="' + escapeAttr(name) + ' 이름 변경">' + PLACE_FAV_SVG.pencil + '</button><button type="button" class="trash" aria-label="' + escapeAttr(name) + ' 삭제">' + PLACE_FAV_SVG.trash + '</button>';
         box.firstChild.addEventListener('click', function() { openPlaceFavNameSheet({ route: favorite }); });
-        box.lastChild.addEventListener('click', function() { removeButton.click(); });
+        box.lastChild.addEventListener('click', function() {
+          if (placeFavTwice()) return;
+          var key = routeFavoriteGoneKey(favorite), task = remove();
+          placeFav.routesGone[key] = true;
+          placeFav.offAt = Date.now();
+          renderRouteFavoritesModalBody();
+          task.then(function(done) {
+            delete placeFav.routesGone[key];
+            if (!done) renderRouteFavoritesModalBody();
+          });
+        });
         return box;
       }
 
@@ -20767,7 +20833,8 @@
           var at = getPlaceHistoryTimestampMs(item.searched_at);
           if (at >= from) lines.push({ keyword: false, item: item, at: at });
         });
-        return lines.map(function(line, i) { line.i = i; return line; }).sort(function(a, b) { return b.at - a.at || a.i - b.i; });
+        return lines.filter(function(line) { return !line.item._gone; })   // being taken off
+          .map(function(line, i) { line.i = i; return line; }).sort(function(a, b) { return b.at - a.at || a.i - b.i; });
       }
       // The site's end of a route. With equal sites a route is searched again with the sites now selected.
       function searchHistorySiteName(item) {
@@ -20807,6 +20874,8 @@
         if (delBtn) delBtn.addEventListener('click', function(evt) {
           evt.preventDefault();
           evt.stopPropagation();
+          if (placeFavTwice()) return;
+          placeFav.offAt = Date.now();
           if (line.keyword) deletePlaceHistoryItem(item); else deleteRouteHistoryItem(item);
         });
         return row;
@@ -20849,15 +20918,24 @@
           routeHistory.own = true;
         }).catch(function() {});
       }
+      // A line taken off leaves within the tap, as a saved place does (removePlaceFav), and comes back if it could not be.
+      function hideSearchHistoryLine(item, gone) {
+        item._gone = gone;
+        if (mobileSearchScreen.open) renderSearchScreenHistory();
+      }
       function deleteRouteHistoryItem(item) {
+        hideSearchHistoryLine(item, true);
         fetchJson(routeHistoryUrl(item.id), { method: 'DELETE' }).then(function(result) {
-          if (!result.ok) return;
+          if (!result.ok) throw new Error('delete failed');
           routeHistory.serial += 1;   // a list asked before this still has it
           routeHistory.items = routeHistory.items.filter(function(other) { return other.id !== item.id; });
           recentSearchItems = routeHistory.items.slice(0, 3);
           if (mobileSearchScreen.open) renderSearchScreenHistory();
           refreshIdleFavoritesPanelIfVisible();
-        }).catch(function() {});
+        }).catch(function() {
+          hideSearchHistoryLine(item, false);
+          placeFavFailed();
+        });
       }
       // Drawn at once with what is known, then once more when both lists are here (or the slower one is late):
       // lines that come in one after the other would move under the finger.
@@ -20891,12 +20969,18 @@
           if (mobileSearchScreen.open) renderSearchScreenHistory(); else renderPlaceHistory();
         };
         if (isOptimisticPlaceHistoryItem(item) || id.indexOf('local-') === 0) { drop(); return; }
+        var hidden = mobileSearchScreen.open;
+        if (hidden) hideSearchHistoryLine(item, true);
         fetch(API_BASE + '/api/me/history/place-search/' + encodeURIComponent(id), {
           method: 'DELETE'
         }).then(function(r) {
           if (!r.ok) throw new Error('delete failed');
           drop();
-        }).catch(function() {});
+        }).catch(function() {
+          if (!hidden) return;
+          hideSearchHistoryLine(item, false);
+          placeFavFailed();
+        });
       }
 
       function renderPlaceHistory() {
@@ -31416,7 +31500,8 @@
         who: null, items: [], index: {}, loadedAt: 0, loading: null, failed: false, serial: 0, busy: false,
         shown: boardLsGet(PLACE_FAV_SHOWN_KEY) === '1', overlays: [], openSerial: 0, onMap: null,
         intent: null, toastTimer: null, toastAction: null, sheet: null,
-        tab: 'recent', edit: false, barAway: false, barTop: 0, menuTab: 'place', menuEdit: false, routesAskedAt: 0
+        tab: 'recent', edit: false, barAway: false, barTop: 0, menuTab: 'place', menuEdit: false, routesAskedAt: 0,
+        gone: {}, routesGone: {}, removing: Promise.resolve(), offAt: 0   // taken off: see removePlaceFav
       };
       var btnMapFav = document.getElementById('btnMapFav');
 
@@ -31482,7 +31567,7 @@
       }
       function setPlaceFavItems(items) {
         var any = placeFav.items.length || items.length;
-        placeFav.items = items.slice().sort(function(a, b) { return String(b.favorited_at).localeCompare(String(a.favorited_at)) || b.id - a.id; });
+        placeFav.items = items.filter(function(fav) { return !placeFav.gone[fav.id]; }).sort(function(a, b) { return String(b.favorited_at).localeCompare(String(a.favorited_at)) || b.id - a.id; });
         placeFav.index = {};
         placeFav.items.forEach(function(fav) {
           ['n:' + placeFavText(fav.place_name)].concat(fav.place_id ? ['k:' + fav.place_id] : []).forEach(function(key) {
@@ -31590,7 +31675,8 @@
 
       // ── saving, taking off, naming ──
       function savePlaceFav(fields) {
-        return placeFavApi('place-favorites', 'POST', fields).then(function(data) {
+        // After the ones on their way out: a place saved again before its removal is done would go with it.
+        return placeFav.removing.then(function() { return placeFavApi('place-favorites', 'POST', fields); }).then(function(data) {
           var fav = data.favorite;
           placeFav.shown = true;   // the place just saved shows on the map
           boardLsSet(PLACE_FAV_SHOWN_KEY, '1');
@@ -31606,20 +31692,32 @@
           placeFavToast('즐겨찾기에 저장했습니다.', '이름 변경', function() { openPlaceFavNameSheet({ fav: fav }); });
         });
       }
+      // It leaves the screen within the tap. Taken off when the answer comes, its row would let the next one up under a
+      // finger that is already on the way. One that could not be taken off comes back.
       function removePlaceFav(fav) {
-        return placeFavApi('place-favorites/' + fav.id, 'DELETE').catch(function(err) {
-          if (err.status !== 404) throw err;   // taken off on another device already
-        }).then(function() {
-          setPlaceFavItems(placeFav.items.filter(function(other) { return other.id !== fav.id; }));
-          placeFavToast('즐겨찾기를 해제했습니다.', '되돌리기', function() { savePlaceFav(fav).catch(placeFavFailed); });
+        var who = placeFav.who, task = placeFavApi('place-favorites/' + fav.id, 'DELETE').catch(function(err) {
+          if (err.status === 404) return;   // taken off on another device already
+          delete placeFav.gone[fav.id];
+          if (who === placeFav.who) setPlaceFavItems(placeFav.items.concat([fav]));
+          throw err;
         });
+        placeFav.removing = Promise.all([placeFav.removing, task.catch(function() {})]);
+        placeFav.gone[fav.id] = true;
+        placeFav.offAt = Date.now();
+        setPlaceFavItems(placeFav.items);
+        placeFavToast('즐겨찾기를 해제했습니다.', '되돌리기', function() { savePlaceFav(fav).catch(placeFavFailed); });
+        return task;
       }
+      // The second tap of a double one: what is under the finger has changed since the first.
+      function placeFavTwice() { return Math.abs(Date.now() - placeFav.offAt) < 400; }
       function tapPlaceFavStar(place) {
-        if (placeFav.busy) return;
+        if (placeFav.busy || placeFavTwice()) return;
         if (!placeFavLoggedIn()) { promptPlaceFavLogin({ type: 'save', fields: placeFavFields(place) }); return; }
         var run = function() {
           var fav = placeFavOf(place);
-          return fav ? removePlaceFav(fav) : startPlaceFavSave(placeFavFields(place));
+          if (!fav) return startPlaceFavSave(placeFavFields(place));
+          removePlaceFav(fav).catch(placeFavFailed);   // the star is off already and can be pressed again
+          return null;
         };
         // Known already, the name sheet opens within the tap itself: an iPhone shows its keyboard only then.
         var task = placeFav.loadedAt ? run() : loadPlaceFavs().then(run);
@@ -31995,7 +32093,7 @@
             if (again) searchPlaceFav(fav, again); else showPlaceFavOnMap(fav);
           });
           buttons[1].addEventListener('click', edit ? rename : function() { searchPlaceFav(fav, 'depart'); });
-          buttons[2].addEventListener('click', edit ? function() { removePlaceFav(fav).catch(placeFavFailed); } : function() { searchPlaceFav(fav, 'arrive'); });
+          buttons[2].addEventListener('click', edit ? function() { if (!placeFavTwice()) removePlaceFav(fav).catch(placeFavFailed); } : function() { searchPlaceFav(fav, 'arrive'); });
           host.appendChild(row);
         });
       }
@@ -32048,7 +32146,7 @@
       }
       function renderSearchScreenFavs(scrollTop) {
         appendPlaceFavRows(placeHistoryPopover, placeFav.edit);
-        var routes = placeFavLoggedIn() && placeFav.loadedAt && !placeFav.edit && Array.isArray(routeFavoritesModalItems) ? routeFavoritesModalItems.length : 0;
+        var routes = placeFavLoggedIn() && placeFav.loadedAt && !placeFav.edit ? shownRouteFavorites().length : 0;
         if (routes) {
           var link = document.createElement('button');
           link.type = 'button';
@@ -50256,10 +50354,12 @@
         var state = routeStepRunState(option);
         if (state.drawing) return;
         state.drawing = window.setTimeout(function() {
-          state.drawing = 0;
-          var card = routeSteps.step ? getLiveRouteCardForOption(option) : null;
-          if (card) mirrorRouteStepVehicles(card, option);
-          if (routeLine.view) syncRouteLineRunning();
+          whenTapped(function() {   // a line drawn anew would take the click of a finger on it
+            state.drawing = 0;
+            var card = routeSteps.step ? getLiveRouteCardForOption(option) : null;
+            if (card) mirrorRouteStepVehicles(card, option);
+            if (routeLine.view) syncRouteLineRunning();
+          });
         }, 30);
       }
       // The lines came into sight: when the other departures are boarded is asked at once (our server knows), their buses
@@ -59756,7 +59856,7 @@
           onSelectDeparture: function(selection) {
             return openRouteLineFromBus(selection) || selectRouteDepartureFromVehicle(selection);
           },
-          onRunning: function() { syncRouteLineRunning(); syncRouteStepSeats(); },
+          onRunning: function() { whenTapped(function() { syncRouteLineRunning(); syncRouteStepSeats(); }); },
           // The phone's route results in two steps show the buses as the round icon of the trip's bar.
           markerStyle: function() { return routeSteps.step ? 'bus' : ''; },
           busIcon: ROUTE_LINE_BUS_SVG,
