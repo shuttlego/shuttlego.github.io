@@ -661,6 +661,14 @@
         window.addEventListener('sg:flags', function(e) { flagsSeen = (e && e.detail) || {}; maybeApply(); });
         window.addEventListener('load', function() { loaded = true; maybeApply(); });
       })();
+      // The address of a board post (/b/<code>) is this same page: what people write there stays out of
+      // search results. Added here, ahead of the page's own robots line (the stricter of the two counts):
+      // a script below the stylesheet would hold the page until the stylesheet arrives.
+      if (/^\/b\//.test(location.pathname)) {
+        var robots = document.createElement('meta');
+        robots.name = 'robots'; robots.content = 'noindex';
+        document.head.appendChild(robots);
+      }
   </script>
   <link rel="preload" href="/fonts/wanted-sans/WantedSansVariable.core.woff2?v=2.0" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/fonts/wanted-sans.css?v=20261112-font-subset" />
@@ -28655,14 +28663,15 @@
       // ── Board (switch: board): posts and comments beside the map ─────────────────────────
       // PC: a panel to the right of the map, open on load when board_pc_auto_open is on and
       // the map keeps enough width. Phone: a full-screen layer opened by the speech-bubble
-      // button. Anyone sees the list; reading a post, writing, comments and likes need a login.
+      // button. Anyone sees the list, and with board_public_read on the posts and comments too;
+      // writing, comments, likes and reports need a login.
       var boardPanel = document.getElementById('boardPanel');
       var board = {
         open: false, openMode: '', openedByUser: false, autoTried: false,
         loadedAt: 0, loading: false, error: '', posts: [], nextCursor: null, latestId: 0,
         detail: null, detailId: 0, detailError: '', replyTo: null, editId: 0,
         intent: null, busy: false, timeTimer: null, toastTimer: null, sheetItems: null, draftTimer: null,
-        bootList: null, detailReq: 0, pendingLink: null, authKnown: false, rulesWho: ''
+        bootList: null, detailReq: 0, pendingLink: null, authKnown: false, rulesWho: '', detailWho: ''
       };
       var BOARD_LIST_PATH = '/api/board/posts?limit=20';
       var BOARD_INTENT_KEY = 'sg_board_intent';
@@ -28685,6 +28694,7 @@
       function boardFlags() { return window.__SG_FLAGS || {}; }
       function boardEnabled() { return !!boardFlags().board && !!boardPanel && !!btnMapBoard; }
       function boardWriteOn() { return !!boardFlags().board_write; }
+      function boardPublicRead() { return !!boardFlags().board_public_read; }
       function boardEl(id) { return document.getElementById(id); }
       function boardNum(value) { var n = Number(value || 0); return isFinite(n) && n > 0 ? Math.floor(n) : 0; }
       function boardLsGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
@@ -28693,6 +28703,7 @@
       }
       function boardEvent(name) { try { if (window.__sgTelemetry) window.__sgTelemetry.event(name); } catch (e) {} }
       function boardIsLoggedIn() { return !!(authState && authState.logged_in); }
+      function boardWho() { return boardIsLoggedIn() ? 'member' : 'visitor'; }
 
       // "방금 전", "N분 전", "N시간 전", "N일 전", then months and years: never a clock time.
       function formatBoardAgo(iso, nowMs) {
@@ -28992,6 +29003,9 @@
       }
       function boardNoteAuth() {
         board.authKnown = true;
+        syncBoardCommentForm();
+        // Logged in or out with a post open: read it again with the likes and rights of who reads it now.
+        if (boardPublicRead() && board.detail && board.detailId && board.detailWho && board.detailWho !== boardWho()) openBoardPost(board.detailId);
         boardOpenPendingLink();
         notifAfterAuth();
       }
@@ -29209,11 +29223,14 @@
         if (!form || !input || !submit) return;
         form.hidden = !(board.detail && boardWriteOn());
         submit.disabled = board.busy || !String(input.value || '').trim();
+        // A visitor is asked to log in on touching the box, not after writing: the login leaves the page.
+        var visitor = !boardIsLoggedIn();
+        input.readOnly = visitor;
         if (target && targetText) {
           target.hidden = !board.replyTo;
           targetText.textContent = board.replyTo ? board.replyTo.nickname + '님에게 답글' : '';
         }
-        input.placeholder = board.replyTo ? '답글을 남겨 보세요' : '댓글을 남겨 보세요';
+        input.placeholder = visitor ? '로그인하고 댓글을 남겨 보세요' : board.replyTo ? '답글을 남겨 보세요' : '댓글을 남겨 보세요';
         input.style.height = 'auto';
         input.style.height = Math.min(120, input.scrollHeight) + 'px';
       }
@@ -29255,7 +29272,8 @@
         var opts = options || {}, id = boardNum(postId), code = String(opts.code || ''), commentCode = String(opts.c || '');
         if (!id && !code) return;
         var intent = code ? { type: 'link', id: 0, code: code, c: commentCode } : { type: 'post', id: id, focus: boardNum(opts.focus) };
-        if (!boardRequireLogin(intent)) return;
+        if (!boardPublicRead() && !boardRequireLogin(intent)) return;
+        board.detailWho = board.authKnown ? boardWho() : '';
         board.detail = null;
         board.detailError = '';
         board.replyTo = null;
@@ -29439,8 +29457,9 @@
         body.value = String(draft.body || '');
         if (heading) heading.textContent = editPost ? '글 수정' : '글쓰기';
         if (hint) {
-          var nickname = String((authState && authState.user && authState.user.nickname) || '');
+          var me = (authState && authState.user) || {}, nickname = String(me.board_name || me.nickname || '');
           hint.textContent = '욕설이나 비방, 개인정보가 담긴 글은 등록되지 않거나 숨겨질 수 있습니다.' +
+            (boardPublicRead() ? ' 로그인하지 않은 방문자도 읽을 수 있습니다.' : '') +
             (nickname ? ' 작성자는 닉네임 \'' + nickname + '\'(으)로 표시됩니다.' : '');
         }
         boardSetComposeError('');
@@ -29529,7 +29548,7 @@
       function boardRunWrite(method, path, payload, onOk) {
         boardSend(method, path, payload)
           .then(function(result) {
-            if (result.status === 401) { boardPromptLogin({ type: 'post', id: board.detailId }); return; }
+            if (result.status === 401) { boardPromptLogin({ type: 'act', id: board.detailId }); return; }
             if (!result.ok) { boardToast(boardFailureText(result)); return; }
             onOk(result.data || {});
           })
@@ -29550,6 +29569,7 @@
         var noun = kind === 'post' ? '글' : '댓글';
         return [
           { label: '신고하기', run: function() {
+            if (!boardRequireLogin({ type: 'act', id: board.detailId })) return;
             boardConfirm('이 ' + noun + '을 신고할까요? 운영자가 확인합니다.', '신고', function() {
               boardRunWrite('POST', '/api/board/reports', { target_type: kind, target_id: id }, function() {
                 boardToast('신고했습니다. 운영자가 확인합니다.');
@@ -29557,6 +29577,7 @@
             });
           } },
           { label: '이 사용자의 글 보지 않기', run: function() {
+            if (!boardRequireLogin({ type: 'act', id: board.detailId })) return;
             boardConfirm('이 사용자가 쓴 글과 댓글이 보이지 않게 됩니다.', '보지 않기', function() { boardBlockAuthor(author); });
           } }
         ];
@@ -29649,6 +29670,7 @@
           if (target.closest('#boardComposeBackBtn')) { closeBoardCompose(); return; }
           if (target.closest('#boardComposeSubmit')) { submitBoardCompose(); return; }
           if (target.closest('#boardReplyCancelBtn')) { board.replyTo = null; syncBoardCommentForm(); return; }
+          if (target.closest('#boardCommentInput')) { boardRequireLogin({ type: 'comment', id: board.detailId }); return; }
           if ((el = target.closest('[data-board-post]'))) openBoardPost(el.getAttribute('data-board-post'));
         });
         boardPanel.addEventListener('keydown', function(event) {
@@ -29656,6 +29678,10 @@
           if (event.key === 'Enter' && target && target.classList && target.classList.contains('board-post')) {
             event.preventDefault();
             openBoardPost(target.getAttribute('data-board-post'));
+          }
+          if (event.key === 'Enter' && target && target.id === 'boardCommentInput' && !boardIsLoggedIn()) {
+            event.preventDefault();
+            boardRequireLogin({ type: 'comment', id: board.detailId });
           }
         });
         boardPanel.addEventListener('input', function(event) {
