@@ -6515,8 +6515,6 @@
     @media (max-width: 768px) {
       .btn-map-fav { width: 44px; height: 44px; }
       .btn-map-fav svg { width: 25px; height: 25px; }
-      /* The phone's routes have the map to themselves. */
-      html:not(.pc-side) body:is(.route-steps-list, .route-steps-map) .place-fav-pin { display: none; }
     }
     .place-fav-pin { position: relative; width: 32px; height: 32px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
     .place-fav-pin i {
@@ -10364,6 +10362,9 @@
       .step-run-state { white-space: nowrap; }
       .step-run-state.is-off { font-weight: 700; color: #d92d20; }
       .step-run-state.is-muted { color: #9ca3af; }
+      .step-run-state.is-go { display: flex; align-items: center; gap: 4px; font-weight: 700; color: #1428a0; }
+      .step-run-state.is-go.is-past { font-weight: 500; color: #9ca3af; }
+      .step-run-state .route-line-bus { display: block; width: 15px; height: 15px; color: inherit; }
       /* All the others, unfolded where they are: a list that scrolls, on the departure shown. */
       .step-run-more {
         display: flex; align-items: center; justify-content: center; gap: 9px; box-sizing: border-box; width: 100%; height: 40px; margin: 0; padding: 0 10px; border: 0; border-top: 1px solid #e3e6ea;
@@ -10487,8 +10488,15 @@
       .route-share-gone-body { margin-top: 8px; color: #4b5563; font-size: 15px; line-height: 1.55; word-break: keep-all; }
       .route-share-gone-btn { display: block; width: 100%; height: 48px; margin-top: 20px; padding: 0; border: 0; border-radius: 12px; background: #1428a0; color: #fff; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
       body.route-steps-gone #routeTripWholeBtn { display: none; }
+      html:not(.pc-side) body.route-steps-gone .map-controls { display: none; }
       .route-shared-note { margin-top: 8px; color: #6b7280; font-size: 13px; line-height: 1.5; }
-      body.route-steps-map .map-controls { visibility: hidden; }
+      /* Of the home map's buttons the stars and the stops, over 내 위치; they ride the sheet's top with its row
+         (.route-trip-map-btns). */
+      html:not(.pc-side) body.route-steps-map .map-controls { position: fixed; right: 12px; bottom: 62px; }
+      html:not(.pc-side) body.route-steps-map .map-controls button:not(.btn-map-fav, .btn-map-stops) { display: none; }
+      html:not(.pc-side) body.route-steps-map .map-controls :is(.btn-map-fav, .btn-map-stops) { width: 42px; height: 42px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.22); }
+      html:not(.pc-side) body.route-steps-map .map-side-actions { gap: 8px; }
+      html:not(.pc-side) body.route-steps-map .map-wrap > .map-stops-notice { top: 62px; }   /* clear of '<' */
       .route-trip-back-btn:not([hidden]) {
         position: fixed; top: 12px; left: 12px; z-index: 30;
         display: grid; place-items: center; width: 42px; height: 42px; padding: 0;
@@ -30135,8 +30143,10 @@
         var inner = (windowShown(issueModal) && issueCurrentView !== 'list' ? 1 : 0) + (windowShown(noticeModal) && noticeCurrentView !== 'list' ? 1 : 0);
         return inner + (pcReportPage() === 'rank' || notif.open || board.open || !pcMore.hidden ? 1 : 0);
       }
-      // A place's bubble on the map of the first screen (a saved place, a spot): Back closes it, as it does a stop's.
+      // A place's bubble on the map of the first screen or of a phone's trip (a saved place, a spot): Back closes it, as
+      // it does a stop's.
       function homeBubbleDepth() {
+        if (isPhone() && routeSteps.step === 'map') return bubbleOverlay && !mapStops.active && !mapStopSheet.open ? 1 : 0;
         return (pcSideOn() || placeFavOn() && isPhone()) && bubbleOverlay && !mapStops.active && !mapStopSheet.open && !routeSteps.step && !isPlaceSearchResultsState() &&
           !(routeOptionsWrap && routeOptionsWrap.classList.contains('show')) ? 1 : 0;
       }
@@ -30662,6 +30672,7 @@
             el.addEventListener('click', function(e) {
               e.stopPropagation();
               mapClickIgnore = true;
+              noteRouteTripMapMoved();
               map.setLevel(Math.max(1, map.getLevel() - 2), { anchor: new kakao.maps.LatLng(lat, lng) });
             });
             addMapStopOverlay(lat, lng, el, 0.5, 3);
@@ -30756,6 +30767,8 @@
         } else {
           drawOptionOnMap(selected, currentPlaceName, !!currentIsDepart, card, { preserveViewport: true });
         }
+        // A phone's trip: whole again above its sheet, wherever that was moved to meanwhile, unless the map was moved.
+        if (routeSteps.step === 'map' && isPhone()) scheduleRouteTripFit(60);
       }
       function toggleMapStops() {
         if (mapStops.active) exitMapStops({ redraw: true });
@@ -30907,6 +30920,7 @@
         mapStopSheetHead.hidden = false;
         mapStopSheetEl.hidden = false;
         resultsPanel.classList.add('stop-sheet');
+        syncRouteTripForStop();
         var rising = currentSheetState() !== 'sheet-half';
         setSheetState('sheet-half');
         clearTimeout(mapStopSheet.settleTimer);
@@ -30926,17 +30940,19 @@
         if (mapStopSheetHead) mapStopSheetHead.hidden = true;
         if (mapStopSheetEl) { mapStopSheetEl.hidden = true; mapStopSheetEl.innerHTML = ''; }
         mapStops.infoSeq += 1;
+        syncRouteTripForStop();
         var view = mapStopSheet.view;
         mapStopSheet.view = null;
+        // The map before the sheet: over a phone's trip the sheet takes the map along (startRouteTripFollow).
+        if (opts && (opts.restore || opts.view) && view && map &&
+            !(mapDragStartedAt > mapStopSheet.pannedAt) && map.getLevel() === view.level) {
+          map.setCenter(view.center);
+        }
         // Over home the sheet always goes back down: home has nothing to show half open, whatever
         // height it happened to have. Over a place list or a result it returns to the height it had.
         var homeUnder = !!(resultsPanel && resultsPanel.classList.contains('home-panel'));
         if (homeUnder && !(opts && opts.view)) setSheetState('sheet-peek');
         else if (opts && opts.restore) setSheetState(mapStopSheet.prevState || 'sheet-peek');
-        if (opts && (opts.restore || opts.view) && view && map &&
-            !(mapDragStartedAt > mapStopSheet.pannedAt) && map.getLevel() === view.level) {
-          map.setCenter(view.center);
-        }
         return true;
       }
       // The user closes the stop on screen, sheet or bubble.
@@ -31282,6 +31298,8 @@
           stop: { siteId: mapStops.bubble.siteId, row: mapStops.bubble.row }, dayType: mapStops.bubble.dayType,
           runDay: mapStops.bubble.runDay || '',
           view: { center: map.getCenter(), level: map.getLevel() }, under: under, owner: null,
+          // Opened over a phone's trip: the way back is to that search's list, which has no map to show the stop on.
+          list: isPhone() && !!routeSteps.step,
           // The stop sheet (a phone): the height and map area to return to when it is closed later.
           sheet: mapStopSheet.open ? { prevState: mapStopSheet.prevState, view: mapStopSheet.view } : null
         };
@@ -31326,10 +31344,10 @@
       }
       // How many Back presses the remembered bubbles add to the one that leaves the result on
       // screen: each returns to the stops with the bubble open (two layers), and to the result
-      // under them when there was one.
+      // under them when there was one; or straight to that result's list (entry.list).
       function mapStopReturnDepth() {
         if (!currentMapStopReturn()) return 0;
-        return 3 * mapStopReturns.length - 1 + (mapStopReturns[0].under ? 1 : 0);
+        return mapStopReturns.reduce(function(sum, entry) { return sum + (entry.list ? 1 : 3); }, 0) - 1 + (mapStopReturns[0].under ? 1 : 0);
       }
       // Back from the result of an entry: the result that was under the stops is asked again
       // (it still has its own entry below), then the stops, the map area and the bubble return.
@@ -31346,6 +31364,7 @@
           }
           if (!under.focus || opts.routeFocus) runRouteSearchWithPlace(under.place, under.direction, opts);
         }
+        if (entry.list) return;
         if (entry.view) {
           map.setLevel(entry.view.level);
           map.setCenter(entry.view.center);
@@ -32319,6 +32338,8 @@
           movePlaceSheetTo('min');
           return true;
         }
+        // A place's bubble over the trip closes, and the sheet stays.
+        if (routeSteps.step === 'map' && bubbleOverlay) { closeBubble(); return true; }
         // A stop on its own keeps its low sheet; the route's page goes down like the trip, and stays there.
         if (routeLine.view === 'stop') return true;
         var expanded = resultsPanel.classList.contains('sheet-half') || resultsPanel.classList.contains('sheet-full');
@@ -48280,6 +48301,8 @@
         // #97: a search for another place, for one route of a stop or from a stop bubble leaves
         // the stops view; re-running the same search (time, day or site changed) keeps it.
         if (mapStops.active && (!sameTransitSearchContext || routeFocus || opts.mapStopReturn)) exitMapStops({ redraw: false });
+        // From a stop or a saved place over a phone's trip: what is found is a list again.
+        if (routeSteps.step === 'map' && isPhone() && (!sameTransitSearchContext || opts.mapStopReturn)) showNewRouteStepsList();
         if (!sameTransitSearchContext) routeSearchModeOverride = '';
         placeSearchRequestSerial += 1;
         if (sharedRouteState.active) {
@@ -49337,7 +49360,7 @@
         if (sharedRouteGone && !routeModeDirection) return mobileRouteStepsOn() && !!resultsPanel;
         return mobileRouteStepsOn() && !!resultsPanel && !!headerEl && (headerEl.classList.contains('route-mode') || mobileSearchScreen.routes) &&
           !!(routeOptionsWrap && routeOptionsWrap.classList.contains('show')) &&
-          (!favoriteRouteState.active || pcSideOn()) && !mapStopSheet.open;
+          (!favoriteRouteState.active || pcSideOn()) && (!mapStopSheet.open || !!routeSteps.step);
       }
       function routeStepsListWrap() {
         return resultsPanel ? resultsPanel.querySelector('.results-list-wrap') : null;
@@ -49402,7 +49425,7 @@
           routeTripBackBtn.setAttribute('aria-label', routeLine.view ? '뒤로 가기' : (fromLink ? '처음 화면으로' : '노선 목록으로'));
           if (!routeLine.view) routeTripBackBtn.style.opacity = '';
         }
-        if (routeTripFooter) routeTripFooter.hidden = step !== 'map' || !!routeLine.view || gone;
+        if (routeTripFooter) routeTripFooter.hidden = step !== 'map' || !!routeLine.view || gone || mapStopSheet.open;
         if (routeTripMapBtns) routeTripMapBtns.hidden = step !== 'map';
         if (step === 'map' && resultsPanel) syncRouteTripMapButtons(resultsPanel.getBoundingClientRect().height, routeTripHeights());
         document.body.classList.toggle('route-steps-shared', step === 'map' && sharedRouteState.active);
@@ -49411,6 +49434,7 @@
           setRouteTripRoom(0);
           setRouteTripFree(false);
           stopRouteTripFollow();
+          if (mapControls) mapControls.style.transform = '';
           if (routeTripDim) { routeTripDim.hidden = true; routeTripDim.style.opacity = '0'; }
         }
         if (collapsed) syncRouteStepsOneLine();
@@ -49811,7 +49835,7 @@
         badgeTipOf = badge;
         badgeTip.hidden = false;
         badgeTip.textContent = badge.getAttribute('data-tip');
-        // On an iPhone a line as wide as its box to the pixel broke in two ("보통 버스예요 (" / "45석)"): a little room for it.
+        // On an iPhone a line as wide as its box to the pixel broke in two ("일반 버스 (" / "45석)"): a little room for it.
         badgeTip.style.width = '';
         var width = Math.ceil(badgeTip.getBoundingClientRect().width) + 2;
         badgeTip.style.width = width + 'px';
@@ -50016,13 +50040,12 @@
       function routeLineBusKind(seats) {
         return !(seats > 0) || seats > 49 ? '' : seats <= 25 ? '소형' : seats <= 31 ? '우등' : '일반';
       }
-      var ROUTE_STEP_KIND_TIPS = { '일반': '보통 버스예요', '우등': '자리가 넓은 버스예요', '소형': '작은 버스예요' };
-      // buses: the departure's, each with its kind and its seats. The kind is told by the seats, and its balloon says
+            // buses: the departure's, each with its kind and its seats. The kind is told by the seats, and its balloon says
       // them: those of the buses of the kind, a number once.
       function routeStepKindHtml(kind, buses) {
         var seats = buses.filter(function(bus) { return bus.kind === kind && bus.seats > 0; }).map(function(bus) { return bus.seats; });
         seats = seats.filter(function(count, at) { return seats.indexOf(count) === at; }).sort(function(a, b) { return a - b; });
-        var tip = ROUTE_STEP_KIND_TIPS[kind] + (seats.length ? ' (' + seats.map(function(count) { return count + '석'; }).join(', ') + ')' : '');
+        var tip = kind + ' 버스' + (seats.length ? ' (' + seats.map(function(count) { return count + '석'; }).join(', ') + ')' : '');
         return '<span class="step-run-class' + (kind === '우등' ? ' is-wide' : (kind === '소형' ? ' is-small' : '')) + '"' + badgeTipAttr(tip) + '>' + kind + '</span>';
       }
       // The days a departure runs on, and that today alone has it.
@@ -50047,6 +50070,9 @@
         var own = (buses || []).filter(function(bus) { return bus.departureTime === time && /^\d+석$/.test(bus.seats || ''); });
         return own.length && own.length >= going ? own.reduce(function(sum, bus) { return sum + parseInt(bus.seats, 10); }, 0) : null;
       }
+      function routeStepLeftHtml(left) {
+        return '<span role="img" aria-label="잔여 ' + left + '석">' + left + '석</span>';
+      }
       // The last word of a departure's line on its buses, the same on a card and on the route's page. What the source says
       // of the buses goes before the day's dispatch, which only lists the departure (run.dispatched; run.elsewhen: today's,
       // on a timetable of another day).
@@ -50061,9 +50087,13 @@
       function buildRouteStepRunHtml(run) {
         var bus = routeStepRunBuses(run.info), mark = '', tone = '';
         if (run.waiting) mark = '<span class="route-departure-pending-spinner" role="img" aria-label="다시 계산 중"></span>';
-        else if (run.past) { mark = '지난 편'; tone = 'muted'; }
-        else if (run.left != null && bus.off === 0) { mark = run.left > 0 ? '<span role="img" aria-label="잔여 ' + run.left + '석">' + run.left + '석</span>' : '만석'; }
+        else if (run.past && !run.going) { mark = '지난 편'; tone = 'muted'; }
         else if (bus.off) { mark = bus.going ? bus.off + '대 결행' : '결행'; tone = 'off'; }
+        // On the road: the bus and its seats, or words where the seats are not known; pale once it has left the stop.
+        else if (run.going) {
+          mark = '<span class="step-run-going" role="img" aria-label="운행 중"' + badgeTipAttr('운행 중') + '>' + ROUTE_LINE_BUS_SVG + '</span>' + (run.left == null ? '<span aria-hidden="true">운행 중</span>' : routeStepLeftHtml(run.left));
+          tone = run.past ? 'go is-past' : 'go';
+        }
         else { var said = routeStepBusMark(run, bus.going); mark = said.mark; tone = said.tone; }
         // The days first, then the buses: their number is the last thing said.
         var buses = (run.board === '' ? '<span>출발</span>' : '') +
@@ -50099,22 +50129,28 @@
         var open = state.open && more > 0, extra = option.__dispatchExtra, own = {}, marked = state.waiting || shown;
         all.forEach(function(run) { own[run.time] = run; });
         var live = routeStepRunToday(option, shown), date = String(routeStepRunInfo(option, shown).service_date || '') || live || (extra ? getTodayKstDateText() : '');
-        // The buses of the chosen card are followed already (its route is the map's).
-        if (live && card.classList.contains('selected') && liveVehicleController && typeof liveVehicleController.buses === 'function') {
-          var buses = liveVehicleController.buses(option.route_id).filter(function(bus) { return bus.seats; });
-          if (buses.length) { state.seats = { at: Date.now(), buses: buses }; state.lookedAt = Date.now(); }
-        }
-        var seats = live && state.seats && Date.now() - state.seats.at < ROUTE_STEP_SEATS_MS ? state.seats.buses : null;
         // The open list is of the day its date says: today's also when the one shown left long ago.
         var today = live || list.today || (date === getTodayKstDateText() && routeStepRunsToday(option, shown));
-        var offset = routeStepRunOffset(option) || 0, at = routeStepMinutes(option, shown), lastNight = today && at >= 1440 && routeStepMinutesSince(1440) >= 0;
+        // The buses of the chosen card are followed already (its route is the map's).
+        if (today && card.classList.contains('selected') && liveVehicleController && typeof liveVehicleController.buses === 'function') {
+          var buses = liveVehicleController.buses(option.route_id);
+          // None at all, once that is known: the bus seen before has arrived.
+          if (buses.length || (typeof liveVehicleController.running === 'function' && liveVehicleController.running(option.route_id) === 0)) { state.seats = { at: Date.now(), buses: buses }; state.lookedAt = Date.now(); }
+        }
+        var onRoad = today && state.seats && Date.now() - state.seats.at < ROUTE_STEP_SEATS_MS ? state.seats.buses : [];
+        var offset = routeStepRunOffset(option), at = routeStepMinutes(option, shown), lastNight = today && at >= 1440 && routeStepMinutesSince(1440) >= 0;
+        // One that left this long ago is on the road no more.
+        var longest = today ? routeLineMinutes(option) + 20 : 0;
         return { date: date, open: open, more: more, rows: (open ? all.map(function(run) { return run.time; }) : times).map(function(time) {
           var run = own[time] || {}, minutes = routeStepMinutes(option, time), added = !!run.extra || !!(extra && extra.time === time);
           var info = !open || time === marked || state.near.indexOf(time) >= 0 ? routeStepRunInfo(option, time) : run.info, day = String(info && info.service_date || '');
-          var past = !!today && run.on !== false && (routeStepMinutesSince(minutes + offset) > (time === marked ? ROUTE_STEP_LATE_MIN : 0) || (lastNight && minutes < 1440));
-          return { time: time, board: added ? routeStepExtraBoard(option, time) : routeStepRunBoard(option, time), info: info, day: day && date && day !== date ? formatVehicleServiceDate(day) : '',
-            days: runDaysOfOptionTime(option, time), extra: added, dispatched: !!run.dispatched, elsewhen: !!run.elsewhen, left: routeStepRunLeft(seats, time, routeStepRunBuses(info).going), waiting: state.waiting === time,
-            other: time !== marked, single: !more && times.length < 2, gone: !!live && routeStepMinutesSince(minutes) > 0, past: past, listed: open, dim: past || run.on === false || !!run.closed };
+          var going = onRoad.some(function(bus) { return bus.departureTime === time; });
+          var board = added ? routeStepExtraBoard(option, time) : routeStepRunBoard(option, time), stopAt = minutes + (board ? getForwardClockDiffMinutes(time, board) : offset || 0);
+          // Whether a bus on the road has been at the stop is not said before it is known when it is there.
+          var past = !!today && run.on !== false && !(going && !board && offset == null) && (routeStepMinutesSince(stopAt) > (time === marked ? ROUTE_STEP_LATE_MIN : 0) || (lastNight && minutes < 1440));
+          return { time: time, board: board, info: info, day: day && date && day !== date ? formatVehicleServiceDate(day) : '',
+            days: runDaysOfOptionTime(option, time), extra: added, dispatched: !!run.dispatched, elsewhen: !!run.elsewhen, going: going, left: routeStepRunLeft(onRoad, time, routeStepRunBuses(info).going), waiting: state.waiting === time,
+            other: time !== marked, single: !more && times.length < 2, gone: !!live && routeStepMinutesSince(minutes) > 0, past: past, road: !!today && run.on !== false && minutes != null && routeStepMinutesSince(minutes) >= 0 && routeStepMinutesSince(minutes) <= longest, listed: open, dim: past || run.on === false || !!run.closed };
         }) };
       }
       // Of one that only today's dispatch has the stops' times are known, not the trip's: those stay the ones before it.
@@ -50181,6 +50217,7 @@
         if (open) {
           askRouteStepBoards(option);
           loadRouteStepDispatch(option);
+          lookRouteStepSeats(card, option);
           revealRouteRuns(node, node.querySelector('.step-run-list'));
           return;
         }
@@ -50198,16 +50235,19 @@
           drawRouteStepRuns(option);
         }).catch(function() {});
       }
-      function routeStepLegRunHtml(option, index, boardAt) {
+      function routeStepLegRunHtml(option, index, boardAt, card) {
         var leg = getShuttleTransferTransitEntries(option)[index].leg, info = leg.__vehicleAssignment || { state: 'loading' }, time = getShuttleTransferLegDepartureTime(leg);
-        return buildRouteStepRunsHtml(info.service_date, [{ time: time, board: boardAt || '', info: info, left: null, single: true }]);
+        // The map follows the buses of the chosen card.
+        var buses = info.service_date === getTodayKstDateText() && card.classList.contains('selected') && liveVehicleController && typeof liveVehicleController.buses === 'function' ? liveVehicleController.buses(leg.route_id) : [];
+        return buildRouteStepRunsHtml(info.service_date, [{ time: time, board: boardAt || '', info: info, going: buses.some(function(bus) { return bus.departureTime === time; }),
+          left: routeStepRunLeft(buses, time, routeStepRunBuses(info).going), single: true }]);
       }
       // The lines on a card of the list and in the trip.
       function mirrorRouteStepVehicles(card, option) {
         card.querySelectorAll('.route-step-body [data-step-vehicle], .route-step-trip [data-step-vehicle]').forEach(function(node) {
           var index = Number(node.getAttribute('data-step-vehicle'));
           if (index < 0) { drawRouteStepBox(node, card, option); return; }
-          var html = routeStepLegRunHtml(option, index, node.getAttribute('data-step-at'));
+          var html = routeStepLegRunHtml(option, index, node.getAttribute('data-step-at'), card);
           if (node.innerHTML !== html) node.innerHTML = html;
         });
       }
@@ -50315,29 +50355,34 @@
         }).filter(function(target) { return target.key && !vehicleAssignmentCache.has(target.key); });
         if (targets.length) requestVehicleAssignmentTargets(targets);
       }
-      // One of the departures shown is on its way to the stop: the seats left in the route's buses, asked once.
+      // One of the departures listed may be on the road: the route's buses and the seats left in them, asked once; of an
+      // unfolded list again while it stays open, as what was seen is told for three minutes. True: asked.
       function lookRouteStepSeats(card, option) {
-        var state = routeStepRunState(option), offset = routeStepRunOffset(option) || 0, flags = window.__SG_FLAGS || {};
-        if (flags.mobile_step_seats === false || !liveVehicleController || typeof liveVehicleController.look !== 'function') return;
-        if (card.classList.contains('selected') || Date.now() - state.lookedAt < ROUTE_STEP_SEATS_MS) return;
-        var today = routeStepRunToday(option), onRoad = !today ? '' : routeStepRunTimes(option).filter(function(time) {
-          var minutes = routeStepMinutes(option, time);
-          return minutes != null && routeStepMinutesSince(minutes) >= 0 && routeStepMinutesSince(minutes + offset) <= 0;
-        })[0];
+        var state = routeStepRunState(option), flags = window.__SG_FLAGS || {};
+        if (flags.mobile_step_seats === false || !liveVehicleController || typeof liveVehicleController.look !== 'function') return false;
+        if (card.classList.contains('selected') || Date.now() - state.lookedAt < ROUTE_STEP_SEATS_MS) return false;
+        var onRoad = routeStepRunRows(card, option).rows.filter(function(run) { return run.road; }).pop();
         var target = onRoad ? liveVehicleTargets(option, card, !!currentIsDepart)[0] : null;
-        if (!target) return;
+        if (!target) return false;
         state.lookedAt = Date.now();
-        liveVehicleController.look(Object.assign({}, target.context, { departure_time: onRoad, service_date: today })).then(function(buses) {
-          if (!buses || !buses.some(function(bus) { return bus.seats; })) return;
-          state.seats = { at: Date.now(), buses: buses };
+        liveVehicleController.look(Object.assign({}, target.context, { departure_time: onRoad.time, service_date: getTodayKstDateText() })).then(function(buses) {
+          if (buses && buses.length) {
+            state.seats = { at: Date.now(), buses: buses };
+            window.setTimeout(function() {
+              var now = state.open && routeSteps.step ? getLiveRouteCardForOption(option) : null;
+              if (!now || !lookRouteStepSeats(now, option)) drawRouteStepRuns(option);
+            }, ROUTE_STEP_SEATS_MS + 500);
+          }
           drawRouteStepRuns(option);
-          window.setTimeout(function() { drawRouteStepRuns(option); }, ROUTE_STEP_SEATS_MS + 500);
         });
+        return true;
       }
       // The buses of the chosen card's route moved on: their seats on its lines.
       function syncRouteStepSeats() {
         var option = routeSteps.step ? findCurrentRouteOptionById(currentPinnedRouteId) : null;
-        if (option && !isShuttleTransferOption(option)) drawRouteStepRuns(option);
+        if (option && !isShuttleTransferOption(option)) { drawRouteStepRuns(option); return; }
+        var card = option ? getLiveRouteCardForOption(option) : null;
+        if (card) mirrorRouteStepVehicles(card, option);
       }
       // Another departure chosen on a card leaves the cards in their places until they are sorted anew: the one under
       // the finger would otherwise move away from it.
@@ -51288,6 +51333,14 @@
         resultsPanel.classList.remove('sheet-dragging');
         resultsPanel.style.height = '';
       }
+      function showNewRouteStepsList() {
+        closeRouteStepRuns();
+        routeSteps.collapsed = routeSteps.stopsOpen = false;
+        routeSteps.listScroll = 0;
+        showRouteStepsList();
+        syncRouteStepsTop();
+        resetResultsListWrapScroll();
+      }
       // A shared link has one route and no list to choose it from: its trip opens at once, also when the switch or a
       // phone's width comes after the link was shown.
       function openSharedRouteTrip() {
@@ -51300,6 +51353,9 @@
       }
       function leaveRouteStepMap() {
         if (routeSteps.step !== 'map') return false;
+        // What lies over the route goes first: a stop's sheet, the stops, a place's bubble.
+        if (closeMapStopsLayer()) return true;
+        if (homeBubbleDepth()) { closeBubble(); return true; }
         // One step at a time: a stop on its own, the route's page, the trip, the list.
         if (leaveRouteLineStep()) return true;
         if (pcSideOn()) { goBackFromRouteOptions(); return true; }
@@ -51819,7 +51875,7 @@
         });
         // The round buttons over the map: a bubble under one could not be read, nor tapped where they lie.
         var buttons = [], frame = resting ? mapContainer.getBoundingClientRect() : null;
-        if (frame) document.querySelectorAll('.route-trip-map-btn, .route-trip-back-btn, .route-line-close-btn' + (pcSideOn() ? ', .map-controls button' : '')).forEach(function(button) {
+        if (frame) document.querySelectorAll('.route-trip-map-btn, .route-trip-back-btn, .route-line-close-btn, .map-controls button').forEach(function(button) {
           var own = button.getBoundingClientRect();
           if (own.width && getComputedStyle(button).visibility !== 'hidden' && button.getAttribute('aria-hidden') !== 'true') buttons.push(box(own.left - frame.left - 4, own.top - frame.top - 4, own.width + 8, own.height + 8));
         });
@@ -52177,7 +52233,7 @@
       }
       function syncRouteLineBar(height, heights) {
         if (!routeLineBar || !routeLine.view || pcSideOn()) return;
-        var shown = routeLine.view === 'stop' ? 1 : Math.max(0, Math.min(1, (height - heights.full + 72) / 72));
+        var shown = mapStopSheet.open ? 0 : routeLine.view === 'stop' ? 1 : Math.max(0, Math.min(1, (height - heights.full + 72) / 72));
         routeLineBar.style.opacity = String(Math.round(shown * 1000) / 1000);
         routeLineBar.style.visibility = shown > 0.01 ? 'visible' : 'hidden';
         routeLineBar.style.pointerEvents = shown > 0.6 ? 'auto' : 'none';
@@ -52460,7 +52516,7 @@
         else if (bus.off) { mark = bus.going ? bus.off + '대 결행' : '결행'; tone = 'off'; }
         else if (run.buses.length) {
           var left = routeStepRunLeft(run.buses, run.time, bus.going);
-          mark = ROUTE_LINE_BUS_SVG + '<span>운행 중' + (left == null ? '' : left > 0 ? ' · <span role="img" aria-label="잔여 ' + left + '석">' + left + '석</span>' : ' · 만석') + '</span>';
+          mark = ROUTE_LINE_BUS_SVG + '<span>운행 중' + (left == null ? '' : ' · ' + routeStepLeftHtml(left)) + '</span>';
           tone = 'go';
         } else if (run.over) { mark = '운행 종료'; tone = 'muted'; }
         else { var said = routeStepBusMark(run, bus.going); mark = said.mark; tone = said.tone; }
@@ -52780,7 +52836,7 @@
         var footer = routeTripFooter && !routeTripFooter.hidden ? routeTripFooter.offsetHeight : 0;
         var bar = document.getElementById('sheetDragArea');
         var handle = Math.max(ROUTE_TRIP_HANDLE_PEEK, bar ? bar.offsetHeight : 0);
-        if (routeLine.view) return routeLineHeights(room, half, handle);
+        if (routeLine.view && !mapStopSheet.open) return routeLineHeights(room, half, handle);
         var peek = Math.max(56, Math.min(half - 40, Math.round(footer + handle)));
         return { peek: peek, half: half, full: full };
       }
@@ -52805,7 +52861,7 @@
       // later only pans or zooms out, for labels that moved once the zoom had settled.
       function scheduleRouteTripFit(delay) {
         clearTimeout(routeSteps.fitTimer);
-        if (routeTripView.free) return;
+        if (routeTripView.free || routeTripUnderStops()) return;
         if (routeLineOnMap()) { routeSteps.fitTimer = setTimeout(showRouteLineFocus, delay || 0); return; }
         var first = delay == null ? 280 : delay;
         routeSteps.fitTimer = setTimeout(function() {
@@ -52978,7 +53034,7 @@
         if (routeTripFollow.raf) return;
         // The map moved by hand: the point in the middle of the map above the sheet, before the sheet moves.
         // On the route's page: the stop it is about.
-        routeTripFollow.anchor = routeTripFlight.to || (routeTripView.free && map
+        routeTripFollow.anchor = routeTripFlight.to || ((routeTripView.free || routeTripUnderStops()) && map
           ? routeTripRoomPoint(Math.min(resultsPanel.getBoundingClientRect().height, routeTripHeights().half))
           : (routeLine.view && map ? routeLineFocusPosition() : null));
         routeTripFollow.items = null;
@@ -53032,6 +53088,7 @@
         if (!routeTripMapBtns || routeTripMapBtns.hidden) return;
         var lift = pcSideOn() ? 0 : Math.min(height, heights.half) + (adsController ? adsController.reservedHeight() : 0);
         routeTripMapBtns.style.transform = 'translateY(' + (-lift).toFixed(1) + 'px)';
+        if (mapControls) mapControls.style.transform = pcSideOn() ? '' : routeTripMapBtns.style.transform;
       }
       function setRouteTripFree(free) {
         routeTripView.free = !!free;
@@ -53049,10 +53106,22 @@
         if (routeLine.modal) { routeLine.bus = null; markRouteLineStop(-1); }
         scheduleRouteTripFit(0);
       }
-      // On a PC the map's stops button is there over the routes too, and puts the route away while the stops show. What is
-      // pressed in the panel is about the route: it comes back in their place.
+      // The map's stops button is there over a route too, and puts the route away while the stops show. What is pressed
+      // in the panel is about the route: it comes back in their place.
       function showRouteForStops(drawnNext) {
         if (routeSteps.step && mapStops.active) exitMapStops({ redraw: !drawnNext });
+      }
+      // The stops, or one stop's sheet, lie over a phone's trip: the map stays where they are looked for, and the sheet
+      // only slides it, as when it was moved by hand.
+      function routeTripUnderStops() {
+        return mapStops.active || mapStopSheet.open;
+      }
+      // A stop's sheet has the trip's place: the total under it goes with the trip, and the heights are its own.
+      function syncRouteTripForStop() {
+        if (routeSteps.step !== 'map' || !resultsPanel) return;
+        applyRouteStepsClasses();
+        syncRouteTripSheet();
+        syncRouteLineBar(resultsPanel.getBoundingClientRect().height, routeTripHeights());
       }
       // A finger that moves or zooms the map (a drag, a pinch, a double tap; a tap only takes the sheet down).
       function noteRouteTripMapMoved() {
@@ -53322,7 +53391,7 @@
         syncRouteTripMapButtons(height, heights);
         syncRouteLineBar(height, heights);
         var moving = resultsPanel.classList.contains('sheet-dragging') || Math.abs(height - routeTripSheetHeight()) > 0.5;
-        if (routeTripView.free || routeLine.view) {
+        if (routeTripView.free || routeLine.view || routeTripUnderStops()) {
           if (!routeTripFollow.held && map) followRouteTripFree(Math.min(height, heights.half));
           if (moving) { routeTripFollow.raf = requestAnimationFrame(followRouteTripSheet); return; }
           routeTripFollow.anchor = null;
@@ -53937,6 +54006,8 @@
             if (dragStartStateIndex === 0 && nearest === 2 && releasedAt < (tripHeights.half + tripHeights.full) / 2) nearest = 1;
             resultsPanel.classList.remove('sheet-dragging');
             resultsPanel.style.height = '';
+            // A stop's sheet dragged down is closed, as over home (setStateIndex): the trip is back under it.
+            if (!nearest && mapStopSheet.open) { closeMapStopSheet({ view: true }); closeBubble(); }
             setSheetState(states[nearest]);
             return;
           }
