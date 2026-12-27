@@ -50171,15 +50171,15 @@
       function routeStepLeftHtml(left) {
         return '<span role="img" aria-label="잔여 ' + left + '석">' + left + '석</span>';
       }
-      // The last word of a departure's line on its buses, the same on a card and on the route's page. What the source says
-      // of the buses goes before the day's dispatch, which only lists the departure (run.dispatched; run.elsewhen: today's,
-      // on a timetable of another day).
+      // The last word of a departure's line on its buses, the same on a card and on the route's page. Whether it is
+      // dispatched is told by the day's dispatch (run.dispatched; run.elsewhen: today's, on a timetable of another day),
+      // before the buses are known and also when none is told: which bus it is comes from another answer of the source.
       function routeStepBusMark(run, going) {
         var state = String(run.info && run.info.state || '');
-        if (state === 'loading') return { mark: '확인 중', tone: 'muted' };
         if (going) return { mark: '배차 확정', tone: '' };
-        if (state === 'not_assigned' && !run.gone) return { mark: '배차 전', tone: 'muted' };
         if (run.dispatched) return { mark: run.elsewhen ? '오늘 배차 확정' : '배차 확정', tone: '' };
+        if (state === 'loading') return { mark: '확인 중', tone: 'muted' };
+        if (state === 'not_assigned' && !run.gone) return { mark: '배차 전', tone: 'muted' };
         return ROUTE_STEP_NO_BUS.test(state) ? { mark: '배차 미확인', tone: 'muted' } : { mark: '', tone: '' };
       }
       function buildRouteStepRunHtml(run) {
@@ -52646,7 +52646,7 @@
           var company = known.length === 1 && String(known[0] || '').indexOf(',') < 0 ? String(known[0] || '').trim() : '';
           if (state === 'loading') html.push('<div class="route-line-dep-loading">운행 정보 확인중</div>');
           else if (state === 'app_only') note((company ? company + ' · ' : '배차 정보는 ') + appOnlyLabel(), appOnlyActionHtml());
-          else if (state === 'not_assigned' && !run.gone) note((company ? company + ' · ' : '') + '배차가 아직 나오지 않았어요');
+          else if (state === 'not_assigned' && !run.gone) note((company ? company + ' · ' : '') + (run.dispatched ? '차량 정보가 아직 없어요' : '배차가 아직 나오지 않았어요'));
           else if (ROUTE_STEP_NO_BUS.test(state)) note((company ? company + ' · ' : '') + (run.dispatched ? '차량' : '배차') + ' 정보를 확인하지 못했어요');
           else if (company) note(company);
         }
