@@ -17754,7 +17754,8 @@
         ) {
           loginUrl = 'https://shuttle-go.com/auth/naver-dev-start.html?next=' + encodeURIComponent(callbackUrl);
         }
-        location.href = loginUrl;
+        // The login window has just closed, and dropping its history entry would cancel a plain location.href.
+        leavePageTo(loginUrl);
       }
 
       function startGoogleLogin() {
