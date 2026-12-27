@@ -459,10 +459,11 @@
         if (flags.map_stops) list.push('stops');
         if (flags.place_favorites) list.push('favs');
         if (flags.mobile_search_screen) list.push('bar');
+        if (flags.mobile_search_screen && flags.app_edge_to_edge) list.push('edge');
         if (window.__sgSideWanted(flags)) list.push('side');
         return list.join(' ');
       }
-      var EARLY_SHARED_VIEW = ['notif', 'bar', 'side'];
+      var EARLY_SHARED_VIEW = ['notif', 'bar', 'edge', 'side'];
       var earlyShared = /^\/r\/[^/?#]+\/?$/.test(location.pathname || '') || /[?&]share=[^&]/.test(location.search || '');
       // What this page shows early out of the stored or fresh values.
       function earlyView(tokens) {
@@ -477,6 +478,7 @@
         // The phone's home bar: the app keeps this class once it has the flags (syncHomeBar).
         root.classList.toggle('home-bar', tokens === null ? !!(window.__SG_FLAGS || {}).mobile_search_screen : (' ' + tokens + ' ').indexOf(' bar ') >= 0);
         if (window.__sgSide) window.__sgSide.sync();
+        if (window.__sgEdge) window.__sgEdge.sync();
       }
       function earlyMark(value) {
         try { if (window.__sgTelemetry) window.__sgTelemetry.mark('flag_ui_ms', value); } catch (e) {}
@@ -797,6 +799,66 @@
   </script>
   <script data-sg-side>
     // ── PC: the phone's screens in a panel beside the map (switch: pc_side_panel) ──
+    // The app's whole window (switch: app_edge_to_edge, with the phone's home bar): the page is drawn under the
+    // phone's status bar and its navigation bar or home indicator, so the map reaches the screen's edges. Only on a
+    // phone's width and in an app that can do it (setEdgeToEdge in its bridge): the page asks for it, the older apps
+    // and the browsers stay as they are. <html class="app-edge"> gives the style sheet the two bars' heights
+    // (--edge-top and --edge-bottom, 0px otherwise), and what is not the map keeps clear of them by these; the
+    // script reads them here (top, bottom). An iPhone's come from env(safe-area-inset-*), Android's from the app,
+    // which calls ShuttleGoNativeInsets.onChange when they change (the keyboard takes the lower one's place).
+    (function appEdge() {
+      var edge = window.__sgEdge = { on: false, top: 0, bottom: 0, onchange: null, sync: function() {} };
+      var bridge = window.ShuttleGoIOS || window.ShuttleGoAndroid, root = document.documentElement;
+      if (!bridge || typeof bridge.setEdgeToEdge !== 'function' || !window.matchMedia) return;
+      var phone = window.matchMedia('(max-width: 768px)'), view = window.visualViewport;
+      var native = window.ShuttleGoNativeInsets = { edgeToEdge: false, onChange: apply };
+      function apply(insets) {
+        try { if (typeof insets === 'string') insets = JSON.parse(insets); } catch (e) { insets = null; }
+        if (insets && edge.on) {
+          root.style.setProperty('--edge-top', (Number(insets.top) || 0) + 'px');
+          root.style.setProperty('--bar-bottom', (Number(insets.bottom) || 0) + 'px');
+        }
+        read();
+      }
+      function read() {
+        var style = edge.on ? getComputedStyle(root) : null, top = edge.top, bottom = edge.bottom;
+        edge.top = style ? parseFloat(style.getPropertyValue('--edge-top')) || 0 : 0;
+        edge.bottom = style ? parseFloat(style.getPropertyValue('--bar-bottom')) || 0 : 0;
+        if ((top !== edge.top || bottom !== edge.bottom) && edge.onchange) edge.onchange();
+      }
+      function wanted() {
+        if (!phone.matches) return false;
+        var early = root.getAttribute('data-sg-early'), flags = window.__SG_FLAGS || {};
+        return early !== null ? (' ' + early + ' ').indexOf(' edge ') >= 0 : !!(flags.mobile_search_screen && flags.app_edge_to_edge);
+      }
+      edge.sync = function() {
+        var on = wanted(), meta = document.querySelector('meta[name="viewport"]');
+        if (on === edge.on) return;
+        edge.on = native.edgeToEdge = on;
+        root.classList.toggle('app-edge', on);
+        if (!on) { root.style.removeProperty('--edge-top'); root.style.removeProperty('--bar-bottom'); }
+        meta.content = 'width=device-width, initial-scale=1' + (on ? ', viewport-fit=cover' : '');
+        try { apply(bridge.setEdgeToEdge(on)); } catch (e) { read(); }
+      };
+      // An iPhone's keyboard lies over the page and over the home indicator: nothing to keep clear of then.
+      if (view) view.addEventListener('resize', function() {
+        root.classList.toggle('app-keyboard', edge.on && window.innerHeight - view.height > 120);
+      });
+      // An iPhone tells of new sizes by no event, and some time after the window has grown: a box as large as they are does.
+      document.addEventListener('DOMContentLoaded', function() {
+        if (typeof ResizeObserver !== 'function') return;
+        var probe = document.createElement('i');
+        probe.style.cssText = 'position:fixed;top:0;left:0;width:var(--bar-bottom,0px);height:var(--edge-top);visibility:hidden;pointer-events:none';
+        document.body.appendChild(probe);
+        new ResizeObserver(read).observe(probe);
+      });
+      if (phone.addEventListener) phone.addEventListener('change', edge.sync);
+      else if (phone.addListener) phone.addListener(edge.sync);
+      window.addEventListener('sg:flags', edge.sync);
+      if (window.__SG_BOOT && window.__SG_BOOT.promise) window.__SG_BOOT.promise.then(edge.sync, edge.sync);
+      edge.sync();
+    })();
+
     // <html class="pc-side"> on a PC's width with the switches on. The phone's style blocks then apply to the PC too and
     // the PC's own do not (their media queries are swapped in place, and put back when the mode ends); what the panel
     // needs besides is in the html.pc-side block. The app is told of a change through onchange.
@@ -866,6 +928,23 @@
   <style>
     * { box-sizing: border-box; }
     :root { --shuttle-map-label-font-size: 15px; }
+    /* The phone's own bars. --safe-bottom: what the browser says of the lower one. The others count only where the
+       page is drawn under them (html.app-edge, see appEdge above): the status bar, the lower bar, the lower bar less
+       what an ad already covers of it (for the sheets, which stand on the ad). */
+    :root { --edge-top: 0px; --edge-bottom: 0px; --sheet-bottom: 0px; --safe-bottom: 0px; }
+    @supports (padding: env(safe-area-inset-bottom)) {
+      :root { --safe-bottom: env(safe-area-inset-bottom, 0px); }
+      html.app-edge { --edge-top: env(safe-area-inset-top, 0px); --bar-bottom: env(safe-area-inset-bottom, 0px); }
+    }
+    html.app-edge {
+      --edge-bottom: var(--bar-bottom, 0px); --safe-bottom: var(--edge-bottom);
+      --sheet-bottom: max(0px, calc(var(--bar-bottom, 0px) - var(--ad-reserved-height, 0px)));
+    }
+    html.app-edge.app-keyboard { --edge-bottom: 0px; }
+    /* The header under the status bar: a border, so what each of its shapes keeps inside counts from below the bar.
+       White as the header is, and nothing over the map at home. */
+    html.app-edge .header { border-top: var(--edge-top) solid #fff; }
+    html.app-edge body:not(.search-screen-open):not(.place-results-open) .header:not(.route-mode) { border-top-color: transparent; }
     html, body {
       width: 100%;
       max-width: 100%;
@@ -1359,9 +1438,9 @@
         bottom: 0;
         top: auto;
         border-radius: 16px 16px 0 0;
-        padding: 20px 16px calc(env(safe-area-inset-bottom) + 16px);
+        padding: 20px 16px calc(var(--safe-bottom) + 16px);
         max-height: calc(100vh - 8px);
-        max-height: min(92dvh, calc(100dvh - 8px));
+        max-height: min(92dvh, calc(100dvh - 8px - var(--edge-top)));
         overflow: hidden;
         box-sizing: border-box;
       }
@@ -1451,7 +1530,7 @@
     @media (max-width: 390px) {
       .time-picker-modal {
         --time-wheel-gap: 6px;
-        padding: 16px 12px calc(env(safe-area-inset-bottom) + 12px);
+        padding: 16px 12px calc(var(--safe-bottom) + 12px);
       }
       .time-picker-header {
         gap: 8px;
@@ -2342,7 +2421,7 @@
     }
     .site-picker-footer {
       flex-shrink: 0;
-      padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+      padding: 10px 16px calc(10px + var(--safe-bottom));
       border-top: 1px solid #eee;
     }
     .site-picker-apply {
@@ -4202,6 +4281,7 @@
         border-radius: 0;
         box-shadow: none;
         overscroll-behavior: contain;
+        padding-bottom: var(--edge-bottom);
       }
       /* A line: what it is in a grey circle (a glass for a keyword, a bus for a route), its text, its day, x. The
          rule between two lines starts at the text. */
@@ -4541,6 +4621,7 @@
         max-height: min(88vh, 100%);
         border-radius: 16px 16px 0 0;
       }
+      .endpoint-picker-list { padding-bottom: var(--edge-bottom); }
       .endpoint-picker-title-row {
         padding: 20px 16px 12px;
       }
@@ -6593,7 +6674,7 @@
     .place-fav-name-btns .primary { flex: 2; background: #1428A0; color: #fff; }
     .place-fav-name-btns button:disabled { opacity: .6; }
     @media (max-width: 768px) {
-      .place-fav-name-sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto; transform: none; padding: 26px 20px calc(env(safe-area-inset-bottom) + 20px); border-radius: 20px 20px 0 0; animation: place-fav-up .22s cubic-bezier(.22, .8, .3, 1); }
+      .place-fav-name-sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto; transform: none; padding: 26px 20px calc(var(--safe-bottom) + 20px); border-radius: 20px 20px 0 0; animation: place-fav-up .22s cubic-bezier(.22, .8, .3, 1); }
       .place-fav-name-sheet::before { content: ''; position: absolute; top: 9px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: #d8dbe0; }
       .place-fav-name-sheet.over-keyboard { padding-bottom: 16px; }
       body.place-fav-typing .map-controls { visibility: hidden; }
@@ -6651,10 +6732,10 @@
     .route-favorite-item .place-fav-go button { height: 34px; }
     .route-favorite-item.editing { cursor: default; }
     @media (max-width: 768px) {
-      .route-favorites-modal.with-places { top: 12px; height: auto; max-height: none; border: none; border-radius: 20px 20px 0 0; }
+      .route-favorites-modal.with-places { top: calc(12px + var(--edge-top)); height: auto; max-height: none; border: none; border-radius: 20px 20px 0 0; }
       .route-favorites-modal.with-places .route-favorites-header { padding-top: 24px; }
       .route-favorites-modal.with-places::before { content: ''; position: absolute; top: 9px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: #d8dbe0; }
-      .route-favorites-modal.with-places .route-favorites-body { padding-bottom: calc(env(safe-area-inset-bottom) + 18px); overscroll-behavior: contain; }
+      .route-favorites-modal.with-places .route-favorites-body { padding-bottom: calc(var(--safe-bottom) + 18px); overscroll-behavior: contain; }
     }
     /* Board (switch: board). The speech-bubble button sits above the stops button. On a PC
        the board is a panel to the right of the map, as wide as the result panel; on a phone
@@ -6923,8 +7004,9 @@
       .notif-backdrop { display: none; }
       .notif-panel {
         top: 0 !important; right: 0 !important; left: 0; bottom: 0; width: 100%; max-width: none; max-height: none;
-        border: none; border-radius: 0; box-shadow: none;
+        border: none; border-top: var(--edge-top) solid #fff; border-radius: 0; box-shadow: none;
       }
+      .notif-scroll { padding-bottom: var(--edge-bottom); }
       .notif-head { height: 58px; }
       .notif-title { font-size: 19px; }
       .notif-text { font-size: 15px; }
@@ -6936,7 +7018,7 @@
     @media (max-width: 768px) {
       .btn-map-board { width: 44px; height: 44px; }
       .btn-map-board svg { width: 22px; height: 22px; }
-      .board-panel { position: fixed; left: 0; right: 0; top: 0; height: 100%; width: 100%; max-width: none; z-index: 105; box-shadow: none; }
+      .board-panel { position: fixed; left: 0; right: 0; top: 0; height: 100%; width: 100%; max-width: none; z-index: 105; box-shadow: none; border-top: var(--edge-top) solid #fff; border-bottom: var(--edge-bottom) solid #fff; }
       .board-head { height: 58px; }
       .board-title { font-size: 19px; }
       .board-close-btn { display: inline-flex; }
@@ -7114,7 +7196,7 @@
       min-height: 0;
       display: flex;
       flex-direction: column;
-      padding: 0 16px calc(env(safe-area-inset-bottom) + 12px);
+      padding: 0 16px calc(var(--safe-bottom) + 12px);
     }
     .map-stop-sheet .bubble-stop-days { flex: 0 0 auto; margin: 0 0 8px; }
     .map-stop-sheet .bubble-stop-days .stop-day-tab { padding: 5px 11px; font-size: 13px; }
@@ -9329,7 +9411,7 @@
       border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
     /* The offer of the app: a card at the bottom, the page behind it as it is but out of reach until one is chosen. */
     .app-open-prompt { position: fixed; inset: 0; z-index: 100000; touch-action: none; }
-    .app-open-prompt-card { position: absolute; left: 6px; right: 6px; bottom: calc(6px + env(safe-area-inset-bottom)); max-width: 440px; margin: 0 auto;
+    .app-open-prompt-card { position: absolute; left: 6px; right: 6px; bottom: calc(6px + var(--safe-bottom)); max-width: 440px; margin: 0 auto;
       padding: 28px 24px 8px; border-radius: 12px; background: #fff; box-shadow: 0 2px 20px rgba(15, 23, 42, 0.28); box-sizing: border-box; outline: none; }
     .app-open-prompt-head { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 22px; }
     .app-open-prompt-icon { flex: none; width: 52px; height: 52px; border-radius: 12px; }
@@ -9887,8 +9969,9 @@
         bottom: 0;
         width: 100%;
         max-width: none;
-        height: 50vh;
-        max-height: 85vh;
+        --sheet-room: calc(100vh - var(--edge-top) - var(--sheet-bottom));
+        height: calc(var(--sheet-room) * .5 + var(--sheet-bottom));
+        max-height: calc(var(--sheet-room) * .85 + var(--sheet-bottom));
         border-radius: 16px 16px 0 0;
         box-shadow: 0 -4px 20px rgba(0,0,0,.15);
         z-index: 20;
@@ -9899,20 +9982,20 @@
         will-change: height;
       }
       @keyframes sharedRoutePanelNudge {
-        0%, 100% { height: 72px; }
-        18% { height: 100px; }
-        36% { height: 72px; }
-        56% { height: 90px; }
-        74% { height: 72px; }
+        0%, 100% { height: calc(72px + var(--sheet-bottom)); }
+        18% { height: calc(100px + var(--sheet-bottom)); }
+        36% { height: calc(72px + var(--sheet-bottom)); }
+        56% { height: calc(90px + var(--sheet-bottom)); }
+        74% { height: calc(72px + var(--sheet-bottom)); }
       }
       .results-panel.sheet-peek {
-        height: 72px;
+        height: calc(72px + var(--sheet-bottom));
       }
       .results-panel.sheet-half {
-        height: 50vh;
+        height: calc(var(--sheet-room) * .5 + var(--sheet-bottom));
       }
       .results-panel.sheet-full {
-        height: 85vh;
+        height: calc(var(--sheet-room) * .85 + var(--sheet-bottom));
       }
       .results-panel.sheet-dragging {
         transition: none;
@@ -9942,10 +10025,11 @@
       .results-list-wrap {
         flex: 1;
         min-height: 0;
+        padding-bottom: var(--sheet-bottom);
       }
       .map-controls {
         right: 12px;
-        bottom: calc(env(safe-area-inset-bottom) + 86px);
+        bottom: calc(var(--safe-bottom) + 86px);
       }
       .btn-zoom {
         display: none;
@@ -9958,7 +10042,7 @@
         left: 12px !important;
         right: 12px !important;
         width: auto;
-        bottom: calc(env(safe-area-inset-bottom) + 10px);
+        bottom: calc(var(--safe-bottom) + 10px);
         top: auto !important;
         transition: transform .18s ease;
       }
@@ -10062,7 +10146,7 @@
       html.home-bar .btn-location { color: #111827; }
       html.home-bar .btn-location svg { display: none; }
       html.home-bar .btn-location .btn-location-cross { display: block; width: 22px; height: 22px; }
-      html.home-bar .results-panel.home-panel { max-height: min(85vh, calc(100vh - 110px)); }
+      html.home-bar .results-panel.home-panel { max-height: min(calc(var(--sheet-room) * .85 + var(--sheet-bottom)), calc(100vh - 110px - var(--edge-top))); }
     }
 
     /* Phone place results (switch mobile_place_results): a sheet without its title row that stays at any
@@ -10087,7 +10171,7 @@
       .results-panel.sheet-free .results-list.single-place .card-actions button { padding: 12px; font-size: 15px; }
       .place-label.dimmed { opacity: 0.35; }
       /* The map's buttons clear "목록보기" under them when the sheet is down. */
-      body.place-results-open .map-controls { bottom: calc(env(safe-area-inset-bottom) + 96px); }
+      body.place-results-open .map-controls { bottom: calc(var(--safe-bottom) + 96px); }
       .place-sheet-pill:not([hidden]) {
         position: fixed;
         left: 50%;
@@ -10217,7 +10301,7 @@
       /* The site's stops: a sheet drawn all the way up (as .route-line-sheet looks), however few there are or are left
          by a search. A strip of the dark ground stays above it. */
       body.route-steps-list .endpoint-picker-modal {
-        top: 12px; max-height: none; border-radius: 20px 20px 0 0; box-shadow: none;
+        top: calc(12px + var(--edge-top)); max-height: none; border-radius: 20px 20px 0 0; box-shadow: none;
         transition: transform .2s ease; animation: route-steps-sheet-up .26s cubic-bezier(.22, .8, .3, 1);
       }
       body.route-steps-list .endpoint-picker-modal.modal-pull-dragging { transition: none; }
@@ -10467,7 +10551,7 @@
       body.route-steps-map .results-panel .bottom-sheet-handle { margin: 10px auto 0; }
       /* No blue flash of the whole card where a finger touches the trip. */
       body.route-steps .results-panel { -webkit-tap-highlight-color: transparent; }
-      body.route-steps-map .results-list-wrap { padding-bottom: 64px; }
+      body.route-steps-map .results-list-wrap { padding-bottom: calc(64px + var(--sheet-bottom)); }
       body.route-line-view .route-trip-room { display: none; }
       body.route-steps-map .route-options-wrap { padding: 0; }
       body.route-steps-map .route-option-card.selected { margin: 0; padding: 0 18px 8px; border-radius: 0; box-shadow: none; }
@@ -10496,20 +10580,20 @@
       html:not(.pc-side) body.route-steps-map .map-controls button:not(.btn-map-fav, .btn-map-stops) { display: none; }
       html:not(.pc-side) body.route-steps-map .map-controls :is(.btn-map-fav, .btn-map-stops) { width: 42px; height: 42px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.22); }
       html:not(.pc-side) body.route-steps-map .map-side-actions { gap: 8px; }
-      html:not(.pc-side) body.route-steps-map .map-wrap > .map-stops-notice { top: 62px; }   /* clear of '<' */
+      html:not(.pc-side) body.route-steps-map .map-wrap > .map-stops-notice { top: calc(62px + var(--edge-top)); }   /* clear of '<' */
       .route-trip-back-btn:not([hidden]) {
-        position: fixed; top: 12px; left: 12px; z-index: 30;
+        position: fixed; top: calc(12px + var(--edge-top)); left: 12px; z-index: 30;
         display: grid; place-items: center; width: 42px; height: 42px; padding: 0;
         border: 0; border-radius: 50%; background: #fff; color: #111827; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.22); cursor: pointer;
       }
       .route-trip-back-btn svg { width: 22px; height: 22px; }
-      /* The total and the arrival, close to the screen's bottom edge in a slim bar. The page is not drawn under
-         the phone's own bars (no viewport-fit=cover), so it keeps no room for them (an app's WebView reports
-         a bottom inset all the same). */
+      /* The total and the arrival, close to the screen's bottom edge in a slim bar. It keeps room for the phone's
+         own bar only where the page is drawn under it (html.app-edge; an older app's WebView reports a bottom
+         inset all the same). */
       .route-trip-footer:not([hidden]) {
         position: fixed; left: 0; right: 0; bottom: var(--ad-reserved-height, 0px); z-index: 25;
         display: flex; flex-direction: column; justify-content: center; gap: 0;
-        padding: 6px 20px 7px;
+        padding: 6px 20px calc(7px + var(--sheet-bottom));
         background: #fff; border-top: 1px solid #eef0f3; box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.06); box-sizing: border-box;
       }
       /* The total in the same size and weight as the arrival under it. */
@@ -10741,14 +10825,14 @@
       .route-line-stop-info .route-stop-crowding, .route-line-stop-info .route-stop-eta { margin-left: 5px; font-size: 15.5px; font-weight: 800; }
       .route-line-stop-info .route-stop-crowding { color: #111827; }
       .route-line-close-btn:not([hidden]) {
-        position: fixed; top: 12px; right: 12px; z-index: 30;
+        position: fixed; top: calc(12px + var(--edge-top)); right: 12px; z-index: 30;
         display: grid; place-items: center; width: 42px; height: 42px; padding: 0;
         border: 0; border-radius: 50%; background: #fff; color: #111827; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.22); cursor: pointer;
       }
       .route-line-close-btn svg { width: 20px; height: 20px; }
       /* As high as ROUTE_LINE_BAR in the script. */
       .route-line-bar:not([hidden]) {
-        position: fixed; top: 0; left: 0; right: 0; z-index: 31; box-sizing: border-box; height: 52px;
+        position: fixed; top: 0; left: 0; right: 0; z-index: 31; box-sizing: border-box; height: calc(52px + var(--edge-top)); padding-top: var(--edge-top);
         display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center;
         background: #fff; border-bottom: 1px solid #e5e7eb; color: #111827; -webkit-tap-highlight-color: transparent;
       }
@@ -10779,7 +10863,7 @@
         border: 0; border-radius: 50%; background: #f1f2f4; color: #1f2937; cursor: pointer; -webkit-tap-highlight-color: transparent;
       }
       .route-line-sheet-close svg { width: 17px; height: 17px; }
-      .route-line-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: env(safe-area-inset-bottom); }
+      .route-line-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: var(--safe-bottom); }
       .route-line-sheet .route-line-title { position: static; justify-content: center; padding: 0 0 4px; background: none; }
       .route-line-sheet .route-line-name { font-size: 18.5px; }
       .route-line-sheet .route-line-sub, .route-line-sheet .route-line-run { padding: 0; }
@@ -12981,7 +13065,7 @@
     .dev-debug-panel {
       position: absolute;
       left: 12px;
-      bottom: calc(env(safe-area-inset-bottom) + 104px);
+      bottom: calc(var(--safe-bottom) + 104px);
       z-index: 25;
       display: none;
       width: min(84px, calc(100% - 24px));
@@ -13096,6 +13180,9 @@
         border-radius: 22px 22px 0 0;
         transition: transform .18s ease;
       }
+      /* The windows that stand on the screen's lower edge keep their last line over the phone's own bar. */
+      html.app-edge :is(.favorite-login-modal, .route-refresh-confirm-modal, .app-dialog-modal, .review-login-code-modal, .report-modal, .report-confirm-modal, .report-data-modal:not(.menu-page)),
+      html.app-edge:not(.menu-look) .report-data-modal { border-bottom: var(--edge-bottom) solid transparent; }
       .report-data-modal.modal-pull-dragging {
         transition: none;
       }
@@ -13264,7 +13351,7 @@
     /* Where the window opened itself: '<' goes back to 더보기, which is a page of the PC's panel only. */
     html.menu-look:not(.pc-side) .menu-back-btn.at-top, html.menu-look .report-data-modal:not(.sub) .menu-back-btn { display: none; }
     html.menu-look :is(.issue-modal, .settings-modal, .report-data-modal.menu-page) {
-      left: 0; right: 0; top: 12px; bottom: 0; width: 100%; max-width: none; height: auto; max-height: none; transform: none; margin: 0;
+      left: 0; right: 0; top: calc(12px + var(--edge-top)); bottom: 0; width: 100%; max-width: none; height: auto; max-height: none; transform: none; margin: 0;
       flex-direction: column; border: 0; border-radius: 20px 20px 0 0; box-shadow: none; overflow: hidden; background: #fff;
     }
     html.menu-look :is(.issue-modal, .settings-modal).show { display: flex; }
@@ -13292,7 +13379,7 @@
     }
     html.menu-look .menu-chips button[aria-pressed="true"] { background: #1428a0; color: #fff; }
     html.menu-look .issue-list-controls { display: none; }
-    html.menu-look .issue-modal-body { flex: 1 1 auto; min-height: 0; max-height: none; overflow: hidden auto; overscroll-behavior: contain; padding: 0 18px calc(env(safe-area-inset-bottom) + 24px); }
+    html.menu-look .issue-modal-body { flex: 1 1 auto; min-height: 0; max-height: none; overflow: hidden auto; overscroll-behavior: contain; padding: 0 18px calc(var(--safe-bottom) + 24px); }
     html.menu-look .issue-list { display: block; padding: 0; }
     html.menu-look .issue-card { margin: 0; padding: 15px 0; border: 0; border-bottom: 1px solid #eceef1; border-radius: 0; background: none; box-shadow: none; }
     html.menu-look .issue-card.issue-card-clickable:hover { border-color: #eceef1; background: none; box-shadow: none; }
@@ -13319,7 +13406,7 @@
     html.menu-look .issue-form-group textarea { min-height: 200px; }
     html.menu-look .issue-nickname-fixed { padding: 2px 0; border: 0; background: none; font-weight: 600; }
     /* 설정: the three ways of searching on one line, X instead of 닫기. */
-    html.menu-look .settings-modal-body { flex: 1 1 auto; min-height: 0; max-height: none; overflow: hidden auto; overscroll-behavior: contain; padding: 4px 18px calc(env(safe-area-inset-bottom) + 28px); }
+    html.menu-look .settings-modal-body { flex: 1 1 auto; min-height: 0; max-height: none; overflow: hidden auto; overscroll-behavior: contain; padding: 4px 18px calc(var(--safe-bottom) + 28px); }
     html.menu-look .settings-mode-options { display: flex; flex-wrap: nowrap; gap: 8px; }
     html.menu-look .settings-mode-btn { flex: 1; min-width: 0; width: auto; height: 42px; padding: 0; border: 1px solid #d9dde3; border-radius: 11px; background: #fff; color: #374151; font-size: 14.5px; }
     html.menu-look .settings-mode-btn[hidden] { display: none; }
@@ -13338,11 +13425,11 @@
     html.menu-look .report-data-modal.menu-page .report-data-tabs.show:not(.stacked) { margin: 0 16px; }
     html.menu-look .report-data-modal.menu-page .report-data-tabs .report-data-tab { height: 34px; padding: 0; border: 0; border-radius: 0; background: none; color: #6b7280; font-size: 14px; font-weight: 600; box-shadow: none; }
     html.menu-look .report-data-modal.menu-page .report-data-tabs .report-data-tab.active { color: #1428a0; box-shadow: inset 0 -2px 0 #1428a0; }
-    html.menu-look .report-data-modal.menu-page .report-data-body { flex: 1 1 auto; min-height: 0; max-height: none; overflow: hidden auto; padding: 6px 16px calc(env(safe-area-inset-bottom) + 20px); }
+    html.menu-look .report-data-modal.menu-page .report-data-body { flex: 1 1 auto; min-height: 0; max-height: none; overflow: hidden auto; padding: 6px 16px calc(var(--safe-bottom) + 20px); }
     html.menu-look .location-permission-message { word-break: keep-all; overflow-wrap: break-word; }
     html.menu-look .report-data-modal.menu-page .community-rank-me { bottom: -20px; } /* flush with the edge: the padding above is 20px, not 18 */
     /* The phone's own bar keeps the box off the edge: no row shows in the strip below it. */
-    html.menu-look .report-data-modal.menu-page .community-rank-me::after { content: ''; position: absolute; top: calc(100% + 1px); left: -1px; right: -1px; height: calc(env(safe-area-inset-bottom) + 1px); background: #fff; }
+    html.menu-look .report-data-modal.menu-page .community-rank-me::after { content: ''; position: absolute; top: calc(100% + 1px); left: -1px; right: -1px; height: calc(var(--safe-bottom) + 1px); background: #fff; }
     html.menu-look .report-data-modal.menu-page :is(.report-history-chip, .report-history-filter-toggle) { height: 38px; padding: 0 16px; border: 0; border-radius: 19px; background: #f1f3f6; color: #374151; font: inherit; font-size: 15px; font-weight: 600; }
     html.menu-look .report-data-modal.menu-page :is(.report-history-chip, .report-history-filter-toggle).active { background: #1428a0; color: #fff; }
     html.menu-look .report-data-modal.menu-page .report-history-group.expanded { border-color: #c9d2f3; background: #fff; box-shadow: none; }
@@ -13625,7 +13712,7 @@
     html.pc-side :is(.favorite-login-backdrop, .route-refresh-confirm-backdrop, .app-dialog-backdrop, .review-login-code-backdrop) { background: rgba(0, 0, 0, 0.5); }
     html.pc-side :is(.report-modal, .report-confirm-modal) { left: 50%; right: auto; top: 50%; bottom: auto; width: min(92vw, 560px); max-height: min(82vh, 760px); transform: translate(-50%, -50%); border-radius: 24px; }
   </style>
-  <link rel="stylesheet" href="ads.css?v=4" />
+  <link rel="stylesheet" href="ads.css?v=5" />
   <link rel="stylesheet" href="vehicle-positions.css?v=16" />
 </head>
 <body>
@@ -14958,6 +15045,7 @@
       var WALK_OTP_TIMEOUT_BACKOFF_INITIAL_MS = 1000;
       var WALK_ESTIMATED_SPEED_MPS = 1.3;
       var MOBILE_ROUTE_FIT_PEEK_HEIGHT_PX = 72;
+      var appEdge = window.__sgEdge;        // the phone's bars the page is drawn under: top, bottom (0 elsewhere)
       var SHUTTLE_ROUTE_WALK_OUTER_COLOR = '#4f5967';
       var SHUTTLE_ROUTE_WALK_INNER_COLOR = '#758193';
       var SHUTTLE_ROUTE_TRANSIT_BUS_OUTER_COLOR = '#4b36c9';
@@ -16361,8 +16449,8 @@
           naturalListHeight += (cards.length - 1) * listGap;
         }
 
-        var topInset = isPhone() ? 12 : Math.max(24, Math.round(viewportHeight * 0.04));
-        var bottomInset = isPhone() ? 12 : Math.max(24, Math.round(viewportHeight * 0.04));
+        var topInset = isPhone() ? 12 + appEdge.top : Math.max(24, Math.round(viewportHeight * 0.04));
+        var bottomInset = isPhone() ? 12 + appEdge.bottom : Math.max(24, Math.round(viewportHeight * 0.04));
         var maxModalHeight = isPhone()
           ? Math.max(0, viewportHeight - topInset - bottomInset)
           : Math.min(840, Math.max(0, Math.round(viewportHeight * 0.92)));
@@ -20619,6 +20707,15 @@
       function syncMapTopCover() {
         document.documentElement.style.setProperty('--map-top-cover', mapTopCover() + 'px');
       }
+      // The lower bar under a sheet, less what an ad covers of it (--sheet-bottom in the style sheet).
+      function sheetEdgeBottom() {
+        return Math.max(0, appEdge.bottom - (adsController ? adsController.reservedHeight() : 0));
+      }
+      // The bars came, went or changed size: what the scripts placed by them is placed anew.
+      appEdge.onchange = function() {
+        syncMapTopCover();
+        window.dispatchEvent(new Event('resize'));
+      };
       // The map's box changed: the SDK measures it again, the same place in its middle.
       function relayoutMapInPlace() {
         if (!map) return;
@@ -26084,7 +26181,7 @@
         if (beside) {
           placement = 'left';
           left = rect.left - bubbleWidth - 14;
-          top = clampNoticeSpotlight(rect.top + (rect.height - bubbleHeight) / 2, margin, viewportHeight - bubbleHeight - margin);
+          top = clampNoticeSpotlight(rect.top + (rect.height - bubbleHeight) / 2, margin + appEdge.top, viewportHeight - bubbleHeight - margin - appEdge.bottom);
           arrowOffset = clampNoticeSpotlight(rect.top + rect.height / 2 - top - 7, 16, bubbleHeight - 24);
         } else if (viewportWidth <= 768) {
           placement = 'bottom';
@@ -26094,11 +26191,11 @@
             viewportWidth - bubbleWidth - margin
           );
           top = (bar ? bar.getBoundingClientRect().bottom : rect.bottom) + 10;
-          if ((top + bubbleHeight + margin) > viewportHeight) {
+          if ((top + bubbleHeight + margin + appEdge.bottom) > viewportHeight) {
             placement = 'top';
             top = rect.top - bubbleHeight - 10;
           }
-          top = clampNoticeSpotlight(top, margin, viewportHeight - bubbleHeight - margin);
+          top = clampNoticeSpotlight(top, margin + appEdge.top, viewportHeight - bubbleHeight - margin - appEdge.bottom);
           arrowOffset = clampNoticeSpotlight(
             (rect.left + rect.width / 2) - left - 7,
             16,
@@ -27982,7 +28079,7 @@
         // The phone's route on the whole map: under the back button, above the sheet at the height it goes to.
         if (resultsPanel && routeSteps.step === 'map') {
           if (pcSideOn()) return { top: Math.max(insets.top, 48), right: 48, bottom: 48, left: 48 };
-          insets.top = Math.max(insets.top, ROUTE_TRIP_TOP_GAP);
+          insets.top = Math.max(insets.top, ROUTE_TRIP_TOP_GAP + appEdge.top);
           // While the sheet moves the map follows its height of the moment (followRouteTripSheet).
           var tripSheet = routeSteps.liveSheet != null ? routeSteps.liveSheet : routeTripSheetHeight();
           var tripBottom = tripSheet + (adsController ? adsController.reservedHeight() : 0) - (window.innerHeight - mapRect.bottom);
@@ -27993,7 +28090,7 @@
           if (isPhone()) {
             // 모바일 노선 자동 맞춤은 현재 시트 높이가 아니라,
             // sheet-peek(하단으로 내린 상태) 기준 가시영역을 사용한다.
-            insets.bottom = Math.max(insets.bottom, Math.round(MOBILE_ROUTE_FIT_PEEK_HEIGHT_PX + 8));
+            insets.bottom = Math.max(insets.bottom, Math.round(MOBILE_ROUTE_FIT_PEEK_HEIGHT_PX + sheetEdgeBottom() + 8));
             insets.top = Math.max(insets.top, mapTopCover() + 8);
             return insets;
           }
@@ -31654,7 +31751,7 @@
       function setPlaceFavToastHeight() {
         var el = document.getElementById('placeFavToast');
         if (!el) return;
-        var bottom = 24, height = window.innerHeight, over = mobileSearchScreen.open || (routeFavoritesModal && routeFavoritesModal.backdrop.classList.contains('show'));
+        var bottom = 24 + appEdge.bottom, height = window.innerHeight, over = mobileSearchScreen.open || (routeFavoritesModal && routeFavoritesModal.backdrop.classList.contains('show'));
         if (isPhone() && !over && resultsPanel) {
           var top = resultsPanel.getBoundingClientRect().top;
           if (top > height * 0.45 && top < height) bottom = height - top + 12;
@@ -52323,13 +52420,14 @@
       // The sheet at the bottom shows the name and the two lines under it; at the top the bar takes the place of its
       // handle and its title, so the list starts right under the bar. A stop on its own has one height.
       function routeLineHeights(room, half, handle) {
+        var low = sheetEdgeBottom();
         var title = routeLineEl ? routeLineEl.querySelector('.route-line-title') : null;
         var head = routeLineEl ? routeLineEl.querySelector('.route-line-head') : null;
         if (routeLine.view === 'stop' || !title || !head) {
-          var one = Math.min(half, handle + (routeLineEl ? routeLineEl.offsetHeight : 0));
+          var one = Math.min(half, handle + (routeLineEl ? routeLineEl.offsetHeight : 0) + low);
           return { peek: one, half: one, full: one };
         }
-        return { peek: Math.min(half - 40, handle + title.offsetHeight + head.offsetHeight + 10), half: half, full: Math.round(room - ROUTE_LINE_BAR + handle + title.offsetHeight) };
+        return { peek: Math.min(half - 40, handle + title.offsetHeight + head.offsetHeight + 10 + low), half: half, full: Math.round(room - appEdge.top - ROUTE_LINE_BAR + handle + title.offsetHeight) };
       }
       function syncRouteLineBar(height, heights) {
         if (!routeLineBar || !routeLine.view || pcSideOn()) return;
@@ -52931,8 +53029,8 @@
       function routeTripHeights() {
         if (pcSideOn()) return { peek: 0, half: 0, full: 0 };   // the panel is beside the map
         var room = window.innerHeight - (adsController ? adsController.reservedHeight() : 0);
-        var full = Math.max(220, Math.round(room - ROUTE_TRIP_TOP_GAP));
-        var half = Math.min(full - 40, Math.round(room * 0.5));
+        var full = Math.max(220, Math.round(room - ROUTE_TRIP_TOP_GAP - appEdge.top)), low = sheetEdgeBottom();
+        var half = Math.min(full - 40, Math.round((room - appEdge.top - low) * 0.5 + low));
         var footer = routeTripFooter && !routeTripFooter.hidden ? routeTripFooter.offsetHeight : 0;
         var bar = document.getElementById('sheetDragArea');
         var handle = Math.max(ROUTE_TRIP_HANDLE_PEEK, bar ? bar.offsetHeight : 0);
@@ -53727,8 +53825,9 @@
       function placeSheetBounds() {
         var room = (window.innerHeight || 0) - placeSheetBottom();
         var top = headerEl ? Math.max(0, headerEl.getBoundingClientRect().bottom) : 0;
-        var max = Math.max(PLACE_SHEET_MIN_H + 80, Math.round(room - top));
-        return { min: PLACE_SHEET_MIN_H, mid: Math.min(max, Math.max(PLACE_SHEET_MIN_H, Math.round(room * 0.5))), max: max };
+        var low = sheetEdgeBottom(), min = PLACE_SHEET_MIN_H + low;
+        var max = Math.max(min + 80, Math.round(room - top));
+        return { min: min, mid: Math.min(max, Math.max(min, Math.round((room - appEdge.top - low) * 0.5 + low))), max: max };
       }
       function placeSheetHeight() {
         var h = parseFloat(resultsPanel.style.height);
@@ -53765,7 +53864,7 @@
         }
         if (placeSheetMapBtn) {
           placeSheetMapBtn.hidden = !covering;
-          if (covering) placeSheetMapBtn.style.bottom = 'calc(' + bottom + 'px + env(safe-area-inset-bottom, 0px) + 20px)';
+          if (covering) placeSheetMapBtn.style.bottom = 'calc(' + bottom + 'px + var(--safe-bottom) + 20px)';
         }
       }
       // Where the sheet came to rest: inside the bounds, at the bottom, middle or top remembered (the
@@ -54019,8 +54118,8 @@
         var states = ['sheet-peek', 'sheet-half', 'sheet-full'];
         function getHeights() {
           if (routeSteps.step === 'map') return routeTripHeights();
-          var vh = window.innerHeight - (adsController ? adsController.reservedHeight() : 0);
-          return { peek: PEEK_H, half: Math.round(vh * 0.5), full: Math.round(vh * 0.85) };
+          var low = sheetEdgeBottom(), vh = window.innerHeight - (adsController ? adsController.reservedHeight() : 0) - appEdge.top - low;
+          return { peek: PEEK_H + low, half: Math.round(vh * 0.5 + low), full: Math.round(vh * 0.85 + low) };
         }
         function getCurrentState() {
           for (var i = 0; i < states.length; i++) {
