@@ -55,7 +55,7 @@ self.addEventListener('activate', function(event) {
   }).then(function() { return self.registration.unregister(); }));
 });
 """
-HASHED_ASSETS = ["ads.js", "ads.css", "gps-network.js", "vehicle-positions.js", "vehicle-positions.css"]
+HASHED_ASSETS = ["ads.js", "ads.css", "gps-network.js", "vehicle-positions.js", "vehicle-positions.css", "getoff.js"]
 
 
 def esbuild_minify(source: str, loader: str) -> str:
