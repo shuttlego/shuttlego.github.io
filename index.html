@@ -10604,6 +10604,30 @@
       .route-trip-footer-total .route-time-total-unit { font-size: inherit; font-weight: inherit; letter-spacing: 0; }
       .route-trip-footer-total .route-time-total-number { font-weight: 800; }
       .route-trip-footer-total .route-time-total-unit { margin: 0 4px 0 0; }
+      /* The get-off alarm's button (switch getoff_alarm): under the trip a slim one that leaves the bar's height as it is
+         (its tap area is the whole bar), on a card of the list a line of its own. */
+      .route-trip-footer.has-getoff { padding-right: 138px; }
+      .route-trip-getoff { position: absolute; right: 14px; top: 0; bottom: var(--sheet-bottom); display: flex; align-items: center; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      .route-trip-getoff span {
+        display: flex; align-items: center; gap: 5px; box-sizing: border-box; height: 34px; padding: 0 15px; border: 1px solid #1428a0; border-radius: 999px;
+        background: #1428a0; color: #fff; font-size: 14px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap;
+      }
+      .route-trip-getoff.is-off span { border-color: #d5d9df; background: #fff; color: #374151; }
+      .route-getoff-btn {
+        display: flex; align-items: center; justify-content: center; gap: 5px; box-sizing: border-box; width: 100%; height: 40px; margin: 12px 0 0; padding: 0 15px;
+        border: 1px solid #d5d9df; border-radius: 12px; background: #fff; color: #1428a0; font: inherit; font-size: 15px; font-weight: 700; letter-spacing: -0.02em;
+        cursor: pointer; -webkit-tap-highlight-color: transparent;
+      }
+      .route-getoff-btn:active { background: #f3f4f6; }
+      .route-getoff-btn.is-off { color: #374151; }
+      .route-getoff-btn svg, .route-trip-getoff svg, .route-getoff-badge svg { flex: 0 0 auto; width: 16px; height: 16px; }
+      .route-getoff-btn.is-busy, .route-trip-getoff.is-busy { opacity: .6; pointer-events: none; }
+      body.route-steps .route-option-card .route-getoff-badge.route-card-actions-badge { display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px 5px 7px; border-radius: 7px; background: #eff1fd; color: #1428a0; font-size: 12.5px; font-weight: 700; line-height: 1.2; }
+      .route-getoff-badge svg { width: 13px; height: 13px; }
+      .route-getoff-note { display: flex; gap: 12px; margin: 14px 0 0; padding: 14px 16px; border-radius: 14px; background: #eff1fd; color: #1428a0; font-size: 14px; line-height: 1.5; }
+      .route-getoff-note svg { flex: 0 0 auto; width: 20px; height: 20px; }
+      .route-getoff-note b { display: block; font-size: 15px; }
+      .route-getoff-note span { color: #4b5563; }
       /* Over the map while the sheet goes from half way to the top: darker the higher it is (the script sets
          the opacity); under the sheet, the footer and the back button, and no finger stops on it. */
       .route-trip-dim:not([hidden]) { position: fixed; inset: 0; z-index: 19; background: #000; opacity: 0; pointer-events: none; }
@@ -14490,6 +14514,7 @@
   <!-- defer keeps the order; fetchpriority keeps the download priority these
        scripts had as parser-blocking tags (browsers fetch deferred scripts last). -->
   <script defer fetchpriority="high" src="ads.js?v=6"></script>
+  <template id="getoffScript" data-src="getoff.js?v=1"></template><!-- read when it is needed (loadGetoff) -->
   <script defer fetchpriority="high" src="gps-network.js?v=3"></script>
   <script defer fetchpriority="high" src="vehicle-positions.js?v=38"></script>
   <script>
@@ -16203,9 +16228,10 @@
       function appLinkPath() {
         return /^\/(r|share|b)\//.test(appPromptEntryPath) ? appPromptEntryPath : '';
       }
-      function openInApp() {
-        var token = appPromptEntryToken;
-        var path = appLinkPath();
+      // shareToken: a route to open there in place of the link this page came from.
+      function openInApp(shareToken) {
+        var token = shareToken || appPromptEntryToken;
+        var path = shareToken ? '' : appLinkPath();
         var boardPath = path.indexOf('/b/') === 0 ? path : '';
         if (/Android/i.test(String(navigator.userAgent || ''))) {
           var target = token ? 'share/' + encodeURIComponent(token)
@@ -47336,6 +47362,44 @@
           });
       }
 
+      // The token of the route's shared link: that of the link the page is on, one made before, or a new one.
+      function requestRouteShareToken(option, snapshot) {
+        var shareCacheKey = getRouteShareCacheKey(snapshot);
+        return Promise.resolve().then(function() {
+          if (sharedRouteState.active && sharedRouteState.token) {
+            return String(sharedRouteState.token || '').trim();
+          }
+          if (shareCacheKey && routeShareTokenCache.has(shareCacheKey)) {
+            return String(routeShareTokenCache.get(shareCacheKey) || '').trim();
+          }
+          return fetchJson(API_BASE + '/api/route-shares', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              snapshot: snapshot,
+              origin_request_id: String(option.request_id || '').trim(),
+              origin_route_id: isShuttleTransferOption(option) ? null : Number(option.route_id || 0),
+              origin_route_uuid: isShuttleTransferOption(option) ? '' : String(option.route_uuid || '').trim(),
+              origin_rank: Number(option.result_rank || 0),
+              origin_site_id: String(selectedSiteId || '').trim()
+            })
+          })
+            .then(function(result) {
+              if (!result.ok) {
+                throw new Error(result.data && result.data.error || '공유 링크 생성에 실패했습니다.');
+              }
+              var createdToken = String(result.data && result.data.token || '').trim();
+              if (!createdToken) {
+                throw new Error('공유 링크 생성에 실패했습니다.');
+              }
+              if (shareCacheKey) {
+                routeShareTokenCache.set(shareCacheKey, createdToken);
+              }
+              return createdToken;
+            });
+        });
+      }
+
       function shareRouteOption(option, card, button) {
         if (!button || !option) return;
         var originalText = button.getAttribute('data-default-label') || button.textContent || '공유';
@@ -47365,41 +47429,8 @@
             if (sharedExtra) {
               snapshot.extra_departure = { departure_time: sharedExtra.time, service_date: sharedExtra.serviceDate };
             }
-            var shareCacheKey = getRouteShareCacheKey(snapshot);
             setRouteShareButtonLoading(button, '링크 생성 중');
-            return Promise.resolve().then(function() {
-              if (sharedRouteState.active && sharedRouteState.token) {
-                return String(sharedRouteState.token || '').trim();
-              }
-              if (shareCacheKey && routeShareTokenCache.has(shareCacheKey)) {
-                return String(routeShareTokenCache.get(shareCacheKey) || '').trim();
-              }
-              return fetchJson(API_BASE + '/api/route-shares', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  snapshot: snapshot,
-                  origin_request_id: String(option.request_id || '').trim(),
-                  origin_route_id: isShuttleTransferOption(option) ? null : Number(option.route_id || 0),
-                  origin_route_uuid: isShuttleTransferOption(option) ? '' : String(option.route_uuid || '').trim(),
-                  origin_rank: Number(option.result_rank || 0),
-                  origin_site_id: String(selectedSiteId || '').trim()
-                })
-              })
-                .then(function(result) {
-                  if (!result.ok) {
-                    throw new Error(result.data && result.data.error || '공유 링크 생성에 실패했습니다.');
-                  }
-                  var createdToken = String(result.data && result.data.token || '').trim();
-                  if (!createdToken) {
-                    throw new Error('공유 링크 생성에 실패했습니다.');
-                  }
-                  if (shareCacheKey) {
-                    routeShareTokenCache.set(shareCacheKey, createdToken);
-                  }
-                  return createdToken;
-                });
-            }).then(function(token) {
+            return requestRouteShareToken(option, snapshot).then(function(token) {
               return {
                 token: token,
                 snapshot: snapshot
@@ -51082,7 +51113,186 @@
           arrive.textContent = end ? (formatRouteMeridiemTime(end) || end) + ' 도착'
             : (missing ? '이 시간은 도착 예상 시간이 없어요' : '도착 시간을 계산하고 있어요');
         }
+        syncGetoffFooter(visibleSummary, option);
       }
+
+      // ── Get-off alarm (switch getoff_alarm) ──
+      // One button on a card of the list and one under the trip. The guidance itself (its screen, its windows, what the
+      // app answers) is in getoff.js, read at the first tap, or at once when the app says that a guidance is on.
+      var GETOFF_BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>';
+      var GETOFF_CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.3l3.3 2"/></svg>';
+      var getoffScript = null, getoffFirst = null, getoffFooterBtn = null;
+      function getoffOn() {
+        return shareFlag('getoff_alarm') && !pcSideOn() && (crowdAgent.isAppPage() || isMobileBrowserForAppPrompt());
+      }
+      function getoffInApp() { return hasNativeBridgeMethod('getoffVersion') && hasNativeBridgeMethod('getoffCall'); }
+      function getoffCurrent() { return window.__sgGetoff ? window.__sgGetoff.current() : null; }
+      // When the shown departure leaves the first stop of its line (seconds since 1970), and the later ones of its day.
+      // null: nothing to offer (a trip with a change for now, or a ride that is over).
+      function getoffOffer(option, visibleSummary) {
+        if (!option || isShuttleTransferOption(option)) return null;
+        var time = routeStepShownTime(option), at = routeStepMinutes(option, time), today = getTodayKstDateText();
+        var date = at == null ? '' : routeStepRunToday(option, time) || String(routeStepRunInfo(option, time).service_date || '') || getoffNextDate(option, time);
+        if (!date) return null;
+        var start = Date.parse(date + 'T00:00:00+09:00') / 1000, now = Date.now() / 1000;
+        // After midnight the last departures of the day are still "today's" (routeStepMinutesSince).
+        if (date === today && at >= 1440 && routeStepMinutesSince(1440) >= 0) start -= 86400;
+        var base = start + at * 60, dep = base + (routeStepRunOffset(option) || 0) * 60, clock = getOptionDisplayDepartureTime(option);
+        var ends = visibleSummary && visibleSummary.has_eta ? getForwardClockDiffMinutes(clock, routeStepTimeText(visibleSummary.end_at)) : null;
+        if (now > base + (ends == null ? 120 : ends) * 60 + 1800) return null;
+        var weekday = new Date((start + 9 * 3600) * 1000).getUTCDay(), next = [];
+        (Array.isArray(option.all_departure_times) ? option.all_departure_times : []).forEach(function(other) {
+          var minutes = routeStepMinutes(option, other), days = routeStepRunDays(option, other);
+          if (minutes != null && minutes > at && !(days && weekday >= 1 && weekday <= 5 && !(days & (1 << (weekday - 1))))) next.push({ time: other, base: start + minutes * 60 });
+        });
+        next.sort(function(a, b) { return a.base - b.base; });
+        return { base: base, clock: clock, id: option.route_id + '|' + dep, reserve: dep - now > 3600, dayType: selectedDayType, runDay: currentRunDay(), next: next.slice(0, 3) };
+      }
+      // The next day the timetable is for, while the server has not said which it is.
+      function getoffNextDate(option, time) {
+        var type = String(option.day_type || selectedDayType || ''), days = routeStepRunDays(option, time), chosen = currentRunDay();
+        for (var i = 1; i <= 7; i += 1) {
+          var date = new Date(Date.now() + i * 86400000), korea = new Date(date.getTime() + 9 * 3600000), weekday = korea.getUTCDay(), is = detectDayType(date);
+          if (chosen && chosen !== 'all' && chosen !== ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][weekday]) continue;
+          if ((type === 'monday' ? weekday === 1 : type === is || (type === 'weekday' && weekday === 1)) && !(days && !(days & (1 << (weekday - 1))))) return korea.toISOString().slice(0, 10);
+        }
+        return '';
+      }
+      // What the button of this route does now: start, reserve, or see and end the guidance that is on.
+      function getoffButton(option, visibleSummary) {
+        var offer = getoffOn() ? getoffOffer(option, visibleSummary) : null, on = getoffCurrent();
+        if (!offer) return null;
+        offer.mine = !!on && on.id === offer.id ? on : null;
+        return offer;
+      }
+      function pressGetoff(action, option, card, isDepart, offer, button, visibleSummary) {
+        button.classList.add('is-busy');
+        offer = getoffOffer(option, visibleSummary) || offer;   // the server may have told its day since the button was drawn
+        loadGetoff().then(function(getoff) {
+          return getoff.press(action, { option: option, card: card, isDepart: isDepart, offer: offer });
+        }).then(null, function() { placeFavToast('잠시 후 다시 눌러 주세요.'); }).then(function() { button.classList.remove('is-busy'); });
+      }
+      function syncGetoffOnCard(card, option, isDepart, visibleSummary) {
+        card.querySelectorAll('.route-getoff-btn, .route-getoff-badge, .route-getoff-note').forEach(function(node) { node.remove(); });
+        var offer = getoffButton(option, visibleSummary), mine = offer && offer.mine;
+        if (!offer) return;
+        if (mine) {
+          var badges = card.querySelector('.route-card-actions-badges');
+          if (badges) badges.insertAdjacentHTML('beforeend', '<span class="route-getoff-badge route-card-actions-badge">' + GETOFF_BELL + (mine.reserved ? '안내 예약됨' : '안내 중') + '</span>');
+        }
+        if (routeTripShownOn(card)) {
+          var depart = mine && mine.reserved ? card.querySelector('.route-trip-depart') : null;
+          if (depart) depart.insertAdjacentHTML('beforebegin', '<div class="route-getoff-note">' + GETOFF_BELL + '<div><b>안내를 예약했어요</b><span>' + escapeHtml(mine.remind) + '에 알림을 보내 드려요. 알림을 누르면 안내가 시작돼요.</span></div></div>');
+          return;
+        }
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'route-getoff-btn' + (mine ? ' is-off' : '');
+        button.innerHTML = mine ? (mine.reserved ? '예약 취소' : '안내 종료') : offer.reserve ? GETOFF_CLOCK + '안내 예약' : GETOFF_BELL + '안내 시작';
+        button.addEventListener('click', function(event) {
+          event.preventDefault();
+          event.stopPropagation();
+          pressGetoff(mine ? 'stop' : 'start', option, card, isDepart, offer, button, visibleSummary);
+        });
+        card.appendChild(button);
+      }
+      function syncGetoffFooter(visibleSummary, option) {
+        var offer = option ? getoffButton(option, visibleSummary) : null, mine = offer && offer.mine;
+        routeTripFooter.classList.toggle('has-getoff', !!offer);
+        if (getoffFooterBtn) getoffFooterBtn.remove();
+        getoffFooterBtn = null;
+        if (!offer) return;
+        if (mine && mine.reserved) {
+          document.getElementById('routeTripFooterTotal').textContent = '예약됨';
+          document.getElementById('routeTripFooterArrive').textContent = mine.date + ' ' + mine.depText + ' 출발';
+        }
+        var button = getoffFooterBtn = document.createElement('button');
+        button.type = 'button';
+        button.className = 'route-trip-getoff' + (mine ? ' is-off' : '');
+        button.innerHTML = '<span>' + (mine ? (mine.reserved ? '예약 취소' : '안내 보기') : offer.reserve ? GETOFF_CLOCK + '안내 예약' : GETOFF_BELL + '안내 시작') + '</span>';
+        button.addEventListener('click', function() {
+          pressGetoff(mine ? (mine.reserved ? 'stop' : 'open') : 'start', option, routeLineCard(), !!currentIsDepart, offer, button, visibleSummary);
+        });
+        routeTripFooter.appendChild(button);
+      }
+      // A guidance began or ended, or the time went on ("안내 예약" becomes "안내 시작").
+      function syncGetoffButtons() {
+        if (!routeSteps.step || !routeOptionsWrap) return;
+        routeOptionsWrap.querySelectorAll('.route-option-card').forEach(function(card) {
+          var option = getCurrentRouteOptionForCard(card);
+          if (option) syncRouteCardTimeSummary(card, option, currentPlaceName, !!currentIsDepart);
+        });
+      }
+      function loadGetoff() {
+        if (getoffScript) return getoffScript;
+        window.__sgGetoffHost = {
+          first: getoffFirst, esc: escapeHtml, bridge: getNativeBridge, inApp: getoffInApp, isApp: crowdAgent.isAppPage, decode: decodeEncodedPolyline, distance: formatDistance,
+          mouse: bindMapMouseAsTouch, changed: syncGetoffButtons, syncBack: syncHistoryLayers, edgeTop: function() { return appEdge.top; }, edgeBottom: sheetEdgeBottom,
+          event: function(name) { try { if (window.__sgTelemetry) window.__sgTelemetry.event(name); } catch (e) {} },
+          ends: resolveRouteSummaryStops, openApp: openInApp, openStore: function() { openAppStoreUrl(getAppContext().platform === 'ios' ? APP_STORE_URL : PLAY_STORE_URL); },
+          detail: function(option) {
+            var known = getActiveRouteVariantDetail(option), stops = known && known.route_stops;
+            return Array.isArray(stops) && stops.length && stops[0].lat && stops[0].next_encoded_polyline ? Promise.resolve(known) : fetchRouteVariantDetailData(option.route_id, getOptionDisplayDepartureTime(option));
+          },
+          detailOf: function(routeId, dayType, time, runDay) {
+            return fetchJson(API_BASE + '/api/route/' + encodeURIComponent(routeId) + '/variant-detail?day_type=' + encodeURIComponent(dayType) + '&departure_time=' + encodeURIComponent(time) +
+              '&eta_reference_date=' + encodeURIComponent(getTodayKstDateText()) + (runDay ? '&run_day=' + encodeURIComponent(runDay) : '')).then(function(result) {
+              if (!result.ok) throw new Error('detail');
+              return result.data;
+            });
+          },
+          // The walk from the stop; null when the way on is by public transport.
+          walk: function(option) {
+            if (getActiveRouteTransitOption(option)) return null;
+            var walk = getRouteDisplayWalkInfo(option, false), meters = Number(walk && walk.distance_m), seconds = Number(walk && walk.duration_sec);
+            if (!(meters > 0)) return null;
+            return { m: Math.round(meters), min: seconds > 0 ? Math.max(1, Math.round(seconds / 60)) : 0,
+              path: (Array.isArray(walk.path_points) ? walk.path_points : []).map(function(point) { return [Number(point.lat), Number(point.lng)]; }).filter(function(point) { return point[0] && point[1]; }) };
+          },
+          place: function() {
+            var place = getCurrentSharePlacePayload();
+            return place ? { name: place.place_name, lat: place.lat, lng: place.lng } : null;
+          },
+          shareToken: function(option, card) { return requestRouteShareToken(option, buildRouteShareSnapshot(option, card)); }
+        };
+        function read(src) { return new Promise(function(resolve, reject) {
+          var script = document.createElement('script');
+          script.onload = function() { if (window.__sgGetoff) resolve(window.__sgGetoff); else reject(new Error('getoff')); };
+          script.onerror = function() { reject(new Error('getoff')); };
+          script.src = src;
+          document.head.appendChild(script);
+        }); }
+        // A page left open over a release asks for a file that is gone: then the one without a version.
+        getoffScript = read(document.getElementById('getoffScript').getAttribute('data-src')).then(null, function() { return read('/getoff.js'); });
+        getoffScript.then(null, function() { getoffScript = null; });
+        return getoffScript;
+      }
+      // An app that has the guidance is asked once whether one is on (or has just ended, or was tapped in the
+      // notifications): only then the rest is read before a tap.
+      function watchGetoff() {
+        if (window.ShuttleGoNativeGetoff || !getoffOn()) return;
+        window.ShuttleGoNativeGetoff = { onState: function(state) {
+          getoffFirst = state;
+          if (state && (state.on || state.ended || state.open)) loadGetoff().then(null, function() {});
+        } };
+        syncGetoffButtons();
+        setInterval(function() { if (document.visibilityState === 'visible') syncGetoffTimes(); }, 30000);
+        if (getoffInApp()) { try { getNativeBridge().getoffCall('state', '{}'); } catch (e) {} }
+      }
+      // Only what the passing time changes is drawn again.
+      function syncGetoffTimes() {
+        if (!routeSteps.step || !routeOptionsWrap) return;
+        var open = null;
+        routeOptionsWrap.querySelectorAll('.route-option-card').forEach(function(card) {
+          var option = getCurrentRouteOptionForCard(card), button = card.querySelector('.route-getoff-btn') || (routeTripShownOn(card) ? getoffFooterBtn : null);
+          if (!option || isShuttleTransferOption(option)) return;
+          var offer = getoffOffer(option, null), text = button ? button.textContent : '';
+          if (/^안내 (예약|시작)$/.test(text) && offer && (text === '안내 예약') !== offer.reserve) open = true;
+        });
+        if (open) syncGetoffButtons();
+      }
+      window.addEventListener('sg:flags', function() { setTimeout(watchGetoff, 0); });
+
 
       // On the trip of a shared link, where favorite and share are otherwise: when it was shared and, on the right, the
       // way to today's routes. Under it what became of a departure that was only in one day's dispatch.
@@ -51121,6 +51331,7 @@
           return;
         }
         card.appendChild(block);
+        syncGetoffOnCard(card, option, isDepart, visibleSummary);
         var slot = block.querySelector('.route-step-route-slot:not([data-step-leg]), .route-trip-route-slot:not([data-trip-leg])');
         if (main) {
           if (slot) slot.appendChild(main);
@@ -55236,7 +55447,7 @@
             var backdrop = backdropId ? document.getElementById(backdropId) : null;
             if (backdrop ? shown(backdrop) : (button && shown(button))) depth += 1;
           }
-          return depth + panelDepth() + mapStopsDepth() + placeFavLayerDepth() + pcPageDepth() + homeBubbleDepth();
+          return depth + panelDepth() + mapStopsDepth() + placeFavLayerDepth() + pcPageDepth() + homeBubbleDepth() + (window.__sgGetoff ? window.__sgGetoff.depth() : 0);
         }
         historyOpenDepth = openDepth;
         function handleBack() {
