@@ -6,7 +6,7 @@
  * tells it:
  *   page -> app  getoffCall(name, json)              start, stop, ack, board, set, preview, settings, seen, ...
  *   app -> page  ShuttleGoNativeGetoff.onState(state)
- * A trip is { v, id, name, date, dep, depText, to, reserve, stops: [{ n, lat, lng, s, a }], view }. stops[0] is where
+ * A trip is { v, id, name, date, dep, depText, to, reserve, rule, stops: [{ n, lat, lng, s, a }], view }. stops[0] is where
  * the user gets on, stops[to] where they get off; s: seconds from the departure to the time shown for the stop,
  * a: seconds from the stop before it for the alarm by the clock, short on purpose. view is for this page alone (the
  * line on the map, the walk, the next departures): the app keeps it and gives it back after a restart.
@@ -20,6 +20,9 @@
   var RESERVE_SEC = 3600;          // a departure farther away than this is kept for later (index.html says so on the button)
   var REMIND_SEC = 600;
   var DONE_SHOWN_SEC = 1800;       // how it ended is still worth a window this long after
+  // When the app rings: this many seconds before the stop, or this many meters from it. Changed here, no new app is
+  // needed (from 0.2.1 (9); GetOffEngine.Rule also takes go and early, see scripts/getoff/engine.py for all four).
+  var RULE = { sec: 120, near: 500 };
   var DAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
   var state = { on: false };       // the last the app said
@@ -122,7 +125,7 @@
     var dep = o.base + offset * 60;
     var trip = {
       v: 1, id: o.routeId + '|' + dep, name: String(o.name || ''), date: day(dep), dep: dep, depText: hhmm(dep), to: o.to - o.from,
-      reserve: dep - now() > RESERVE_SEC, stops: stopsOf(rows),
+      reserve: dep - now() > RESERVE_SEC, rule: RULE, stops: stopsOf(rows),
       view: {
         route_id: o.routeId, day_type: o.dayType, run_day: o.runDay, base: o.base, time: o.time, offset: offset,
         ids: rows.map(function (row) { return row.stop_uuid || row.stop_name; }),
@@ -199,7 +202,7 @@
     }
     host.event('getoff_start');
     openScreen();
-    toast('안내를 시작했어요. ' + subject(stop) + ' 약 3분 거리로 가까워지면 알람이 울려요.');
+    toast('안내를 시작했어요. ' + subject(stop) + ' 약 ' + minutes(RULE.sec) + '분 거리로 가까워지면 알람이 울려요.');
   }
   function ended(end) {
     var key = end.id + '|' + end.at;
@@ -240,7 +243,7 @@
     }
     openLayer('sheet', '<h1>내릴 때를 알려 드려요</h1><p class="go-text">시작하려면 위치와 알림을 허용해 주세요.</p>' +
       row('pin', '위치', '안내하는 동안 화면이 꺼져 있어도 위치를 확인해요. 이 위치는 폰 안에서만 써요.') +
-      row('bell', '알림', '내릴 정류장이 약 3분 거리로 가까워지면 소리와 진동으로 알려요. 버스가 늦어도 실제 위치를 보고 울려요.') +
+      row('bell', '알림', '내릴 정류장이 약 ' + minutes(RULE.sec) + '분 거리로 가까워지면 소리와 진동으로 알려요. 버스가 늦어도 실제 위치를 보고 울려요.') +
       row('check', '자동으로 끝나요', '내리면 위치 확인도 바로 멈춰요.') +
       '<div class="go-stack">' + button('계속', 'fill', 'go') + button('다음에', 'text', 'close') + '</div>', 'intro');
     onLayer('go', function () { store(INTRO_KEY, '1'); closeLayer(); start(trip); });
