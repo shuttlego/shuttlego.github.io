@@ -1,22 +1,26 @@
-/* Get-off alarm (server switch getoff_alarm): the guidance's screen, its windows and what the app answers.
+/* Get-off alarm (server switch getoff_alarm): the guidance in the trip's page, its windows and what the app answers.
  *
  * index.html draws one button on a card and one under the trip, and reads this file when it is needed: at the first
  * tap, or at once when the app says that a guidance is on. The app (GetOffGuide in both) follows the phone's position,
  * decides and rings by itself, with the page asleep or gone. The page only hands over the trip and shows what the app
  * tells it:
- *   page -> app  getoffCall(name, json)              start, stop, ack, board, set, preview, settings, seen, ...
+ *   page -> app  getoffCall(name, json)              start, stop, ack, board, set, settings, seen, ...
  *   app -> page  ShuttleGoNativeGetoff.onState(state)
+ * There is no screen of its own: while a guidance is on, the trip's page of that route has a bar with what comes next in
+ * place of the total under it, the stops say which are behind, and the map follows the phone; its card in the list has a
+ * line with the same words. The page draws these parts anew whenever it likes and calls draw(): what is put into them
+ * here is put in again then.
  * A trip is { v, id, name, date, dep, depText, to, reserve, rule, stops: [{ n, lat, lng, s, a }], view }. stops[0] is where
  * the user gets on, stops[to] where they get off; s: seconds from the departure to the time shown for the stop,
- * a: seconds from the stop before it for the alarm by the clock, short on purpose. view is for this page alone (the
- * line on the map, the walk, the next departures): the app keeps it and gives it back after a restart.
+ * a: seconds from the stop before it for the alarm by the clock, short on purpose. view is for this page alone (which
+ * route it is, the walk, the next departures): the app keeps it and gives it back after a restart.
  */
 (function () {
   'use strict';
   var host = window.__sgGetoffHost;
-  if (!host || window.__sgGetoff) return;
+  if (!host || !host.openTrip || window.__sgGetoff) return;   // a page of an older release has another way of showing it
 
-  var INTRO_KEY = 'sg_getoff_intro';
+  var INTRO_KEY = 'sg_getoff_intro', KEEP_KEY = 'sg_getoff_route';
   var RESERVE_SEC = 3600;          // a departure farther away than this is kept for later (index.html says so on the button)
   var REMIND_SEC = 600;
   var DONE_SHOWN_SEC = 1800;       // how it ended is still worth a window this long after
@@ -30,9 +34,12 @@
   var done = null;                 // how the last one ended, while its window is open
   var endedSeen = '';
   var askedAway = '';              // "타셨나요?" was put away for this trip
-  var screen = null, sheetMode = 'half', drag = null, listTouchedAt = 0, herePassed = null;
   var layer = null, alarmEl = null, floatEl = null, toastEl = null, toastTimer = 0, clock = 0, briefWas = '';
-  var view = null;                 // the map of the screen
+  // What is put into the page: the bar under the trip, the mark over its map, the line on the card.
+  var barEl = null, chipEl = null, stripEl = null, busEl = null;
+  var passedWas = null, phaseWas = '', touchedAt = 0;      // where the stops were scrolled for, what the map was moved for
+  var settling = 0;                                        // until then a trip just opened still grows: its place is kept
+  var cardSeen = false, cardWatched = null, cardWatcher = null;
 
   // ── Small helpers ────────────────────────────────────────────────────────────────────────────────
   function esc(text) { return host.esc(text); }
@@ -57,12 +64,10 @@
   function store(key, value) {
     try {
       if (value === undefined) return localStorage.getItem(key);
-      localStorage.setItem(key, value);
+      if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
     } catch (e) {}
     return null;
   }
-  // A long name breaks before its bracket: 화성캠퍼스H1 / (타워.20번플랫폼).
-  function big(name) { return esc(name).replace(/\(/g, '<wbr>('); }
   function call(name, data) {
     try { host.bridge().getoffCall(name, JSON.stringify(data || {})); } catch (e) {}
   }
@@ -71,11 +76,11 @@
       '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
   }
   var ICONS = {
-    back: '<path d="M15 5l-7 7 7 7"/>',
+    menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
+    right: '<path d="M9 5l7 7-7 7"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     bell: '<path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
-    sliders: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>',
     locate: '<circle cx="12" cy="12" r="7"/><path d="M12 2.5v4.5M12 17v4.5M2.5 12H7M17 12h4.5"/>',
     pin: '<path d="M12 21.5s7-7.3 7-12.5a7 7 0 0 0-14 0c0 5.2 7 12.5 7 12.5z"/><circle cx="12" cy="9" r="2.5"/>',
     pinoff: '<path d="M7.5 4A7 7 0 0 1 19 9c0 1.7-.7 3.6-1.7 5.4M14.5 18.6C13.2 20.3 12 21.5 12 21.5S5 14.2 5 9c0-.6.1-1.2.2-1.8M3.5 3.5l17 17"/>',
@@ -129,7 +134,6 @@
       view: {
         route_id: o.routeId, day_type: o.dayType, run_day: o.runDay, base: o.base, time: o.time, offset: offset,
         ids: rows.map(function (row) { return row.stop_uuid || row.stop_name; }),
-        line: rows.map(function (row) { return String(row.next_encoded_polyline || ''); }),
         walk: o.walk ? Object.assign({}, o.walk, { to: o.to - o.from }) : null, place: o.place || null, next: o.next || []
       }
     };
@@ -179,30 +183,29 @@
     }
     if (state.open) {
       call('opened');
-      if (state.on) openScreen();
+      if (state.on) openTrip();
     }
     if (state.on) {
       done = null;
       if (state.ringing && !was.ringing) host.event('getoff_ring_' + (state.why === 'time' ? 'time' : 'gps'));
       if (state.phase === 'ask' && askedAway !== state.trip.id && !layer) askBoarded();
       else if (state.phase !== 'ask' && layer && layer.kind === 'ask') closeLayer();
-    } else if (state.ended) {
-      ended(state.ended);
-    } else if (screen && !done) {
-      closeScreen();
+    } else {
+      if (layer && /^(menu|stops|ask)$/.test(layer.kind)) closeLayer(true);   // ended from the notification
+      if (state.ended) ended(state.ended);
     }
     render();
   }
   function started() {
     var trip = state.trip, stop = trip.stops[trip.to].n;
+    keep(true);
     if (state.reserved) {
       host.event('getoff_reserve');
       toast('안내를 예약했어요. ' + day(trip.dep) + ' ' + spoken(trip.dep - REMIND_SEC) + '에 알림을 보내 드려요.');
       return;
     }
     host.event('getoff_start');
-    openScreen();
-    toast('안내를 시작했어요. ' + subject(stop) + ' 약 ' + minutes(RULE.sec) + '분 거리로 가까워지면 알람이 울려요.');
+    openTrip().then(function () { toast('안내를 시작했어요. ' + subject(stop) + ' 약 ' + minutes(RULE.sec) + '분 거리로 가까워지면 알람이 울려요.'); });
   }
   function ended(end) {
     var key = end.id + '|' + end.at;
@@ -211,14 +214,17 @@
     host.event('getoff_end_' + String(end.why || 'other').replace(/[^a-z]/g, '_'));
     if (end.lead != null) host.event('getoff_lead_' + (end.lead < 30 ? 'under30s' : end.lead < 60 ? 'under1m' : end.lead < 600 ? 'ok' : 'over10m'));
     if (layer) closeLayer();
-    if (now() - Number(end.at) > DONE_SHOWN_SEC) { call('seen'); closeScreen(); return; }
+    if (now() - Number(end.at) > DONE_SHOWN_SEC) { call('seen'); return; }
     done = end;
-    if (!screen) openLayer('sheet', doneHtml(end), 'done', doneClosed);
+    // Said under the trip where that is open, else in a window.
+    var spot = where();
+    if (!(spot && spot.trip)) openLayer('sheet', doneHtml(end), 'done', doneClosed);
   }
   function doneClosed() {
+    if (!done) return;
     done = null;
     call('seen');
-    closeScreen();
+    render();
   }
 
   // ── Starting, ending ─────────────────────────────────────────────────────────────────────────────
@@ -227,7 +233,7 @@
       if (host.isApp()) askUpdate(); else askApp(context);
       return Promise.resolve();
     }
-    if (action === 'open') { openScreen(); return Promise.resolve(); }
+    if (action === 'open') return openTrip();
     if (action === 'stop') { confirmStop(); return Promise.resolve(); }
     return tripFromCard(context).then(function (trip) {
       if (!trip) { toast('이 노선은 아직 안내할 수 없어요.'); return; }
@@ -321,7 +327,7 @@
     hideToast();
     var el = document.createElement('div');
     el.className = 'go-layer is-' + shape;
-    el.innerHTML = '<div class="go-window" role="dialog" aria-modal="true" tabindex="-1">' + (shape === 'sheet' ? '<i class="go-handle"></i>' : '') + html + '</div>';
+    el.innerHTML = '<div class="go-window" role="dialog" aria-modal="true" tabindex="-1">' + (shape === 'sheet' && kind !== 'menu' ? '<i class="go-handle"></i>' : '') + html + '</div>';
     document.body.appendChild(el);
     layer = { el: el, kind: kind || '', onClose: onClose, acts: {} };
     el.addEventListener('click', function (event) {
@@ -354,7 +360,7 @@
       document.body.appendChild(toastEl);
     }
     toastEl.textContent = text;
-    toastEl.style.bottom = (layer && layer.el.classList.contains('is-sheet') ? layer.el.firstChild.offsetHeight + 10 : screen ? sheetHeight() + 10 : 72 + host.edgeBottom()) + 'px';
+    toastEl.style.bottom = (layer && layer.el.classList.contains('is-sheet') ? layer.el.firstChild.offsetHeight + 10 : host.toastBottom()) + 'px';
     toastEl.classList.add('is-shown');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(hideToast, 3500);
@@ -362,26 +368,28 @@
 
   function hideToast() { if (toastEl) toastEl.classList.remove('is-shown'); }
 
-  // ── Settings ─────────────────────────────────────────────────────────────────────────────────────
-  function settingsHtml() {
+  // ── The menu of the bar: the stop, the alarm, the end ────────────────────────────────────────────
+  function openMenu() {
+    if (!state.on) return;
     var trip = state.trip, set = state.settings || {};
     function row(name, title, text, right, open) {
-      return '<div class="go-set' + (open ? ' is-open' : '') + '">' + icon(name) + '<div class="go-set-text"><b>' + title + '</b>' + (text ? '<span>' + text + '</span>' : '') + '</div>' + right + '</div>';
+      return '<div class="go-set' + (open ? ' is-open' : '') + '">' + icon(name, 21, 1.9) + '<div class="go-set-text"><b>' + title + '</b>' + (text ? '<span>' + text + '</span>' : '') + '</div>' + right + '</div>';
     }
     function toggle(name, label) { return '<input type="checkbox" class="go-switch" data-set="' + name + '" aria-label="' + label + '"' + (set[name] ? ' checked' : '') + '>'; }
-    return '<div class="go-title"><h1>안내 설정</h1><button type="button" class="go-x" data-go="close" aria-label="닫기">' + icon('x') + '</button></div>' +
+    openLayer('sheet', '<div class="go-row"><div class="go-words"></div><button type="button" class="go-more" data-go="close" aria-label="안내 메뉴 닫기">' + icon('x', 26, 2.1) + '</button></div>' +
+      (state.reserved ? '' : '<div class="go-track" aria-hidden="true"></div>') + '<div class="go-sets">' +
       row('flag', '내릴 정류장', esc(trip.stops[trip.to].n), button('바꾸기', 'small', 'to')) +
+      row('vibrate', '진동', '', toggle('vibrate', '진동')) +
       row('sound', '알람 소리', state.silent === false ? '무음 모드에서는 소리가 안 날 수 있어요' : '무음 모드에서도 울려요', toggle('sound', '알람 소리'), true) +
       '<label class="go-volume' + (set.sound ? '' : ' is-off') + '"><span>작게</span><input type="range" min="1" max="10" step="1" data-set="volume" value="' + (Number(set.volume) || 7) + '" aria-label="알람 소리 크기"' + (set.sound ? '' : ' disabled') + '><span>크게</span></label>' +
-      row('vibrate', '진동', '', toggle('vibrate', '진동')) +
-      row('bell', '알람 미리 듣기', '지금 정한 크기로 들려줘요', button('들어보기', 'small', 'preview')) +
-      (state.exact === false ? row('clock', '제시간에 울리기', '‘알람 및 리마인더’를 켜면 위치를 못 찾을 때도 제시간에 울려요', button('켜기', 'small', 'exact')) : '');
-  }
-  function openSettings() {
-    if (!state.on) return;
-    openLayer('sheet', settingsHtml(), 'settings');
+      (state.exact === false ? row('clock', '제시간에 울리기', '‘알람 및 리마인더’를 켜면 위치를 못 찾을 때도 제시간에 울려요', button('켜기', 'small', 'exact')) : '') +
+      (!state.reserved && PROBLEMS[state.problem] ? problemHtml() : '') +
+      button(state.reserved ? '예약 취소' : '안내 종료', 'end', 'stop') + '</div>', 'menu');
+    layer.el.firstChild.setAttribute('aria-label', '하차 안내 메뉴');
+    renderMenu();
     onLayer('to', pickStop);
-    onLayer('preview', function () { call('preview', { volume: Number((state.settings || {}).volume) || 7 }); });
+    onLayer('stop', function () { closeLayer(true); confirmStop(); });
+    onLayer('problem', openProblem);
     onLayer('exact', function () { closeLayer(); call('settings', { what: 'exact' }); });
     layer.el.addEventListener('change', function (event) {
       var name = event.target.getAttribute('data-set'), set = state.settings = state.settings || {};
@@ -400,6 +408,15 @@
       volume.querySelector('input').disabled = !set.sound;
     });
   }
+  // Its first lines go on with the ride; the switches under them stay as they are.
+  function renderMenu() {
+    if (!layer || layer.kind !== 'menu' || !state.on) return;
+    var trip = state.trip, track = layer.el.querySelector('.go-track');
+    put(layer.el.querySelector('.go-words'), wordsHtml(words(trip, timesOf(trip))));
+    if (track) put(track, trackHtml(trip));
+  }
+  function problemHtml() { return '<button type="button" class="go-problem" data-go="problem">' + PROBLEMS[state.problem][1] + '<span>설정 열기</span></button>'; }
+  function openProblem() { call('settings', { what: state.problem }); }
   function pickStop() {
     var trip = state.trip, times = timesOf(trip);
     openLayer('sheet', '<div class="go-title"><h1>내릴 정류장</h1><button type="button" class="go-x" data-go="close" aria-label="닫기">' + icon('x') + '</button></div><div class="go-picks">' +
@@ -418,7 +435,7 @@
     if (on) on.scrollIntoView({ block: 'center' });
   }
 
-  // ── The screen ───────────────────────────────────────────────────────────────────────────────────
+  // ── What is said about the ride ──────────────────────────────────────────────────────────────────
   // When the bus is at each stop: the times shown before the ride, moved by how late it is now.
   function timesOf(trip) {
     var k = trip.to, end = trip.stops[k].s, late = 0;
@@ -433,83 +450,71 @@
   }
   function riding() { return state.phase !== 'wait' && state.phase !== 'ask'; }
   function etaNow() { return state.eta == null ? null : Math.max(0, Number(state.eta) - Math.max(0, now() - Number(state.now || now()))); }
-  function headHtml(trip, times) {
-    var stop = trip.stops[trip.to], eta = etaNow(), name = esc(stop.n), small = '', title = '', sub = '', full = false;
-    var fresh = state.fixAt && now() - state.fixAt <= 60, gps = fresh ? '<span class="go-gps">' + icon('locate', 13, 2.4) + '실제 위치로 확인 중</span>' : '';
-    var away = state.away != null ? meters(state.away) + ' 앞' : '';
+  // The last stop behind the bus, -1 before the ride.
+  function passedStop(trip) {
+    if (done) return done.why === 'arrived' || done.why === 'passed' ? trip.to : -1;
+    if (state.reserved || !riding()) return -1;
+    // Near the stop by its place: a stop missed on the way must not leave the bus further back in the list.
+    return Math.max(0, Number(state.passed) || 0, (state.phase === 'soon' || state.phase === 'now') && state.why === 'gps' ? trip.to - 1 : 0);
+  }
+  // Two lines: what comes next, and when and where. brief: the second one on a card.
+  function words(trip, times) {
+    var name = trip.stops[trip.to].n, eta = etaNow(), near = state.phase === 'next' || state.phase === 'soon' || state.phase === 'now', out = { icon: '', big: '', sub: '', brief: '', full: false };
     if (state.reserved) {
-      small = day(trip.dep) + ' ' + trip.depText + ' 출발';
-      title = '안내를 예약했어요';
-      sub = spoken(trip.dep - REMIND_SEC) + '에 알림을 보내 드려요. 알림을 누르면 안내가 시작돼요.';
+      out.big = '안내를 예약했어요';
+      out.sub = day(trip.dep) + ' ' + spoken(trip.dep - REMIND_SEC) + '에 알림을 보내 드려요';
     } else if (state.lost) {
-      small = '<span class="go-lost">' + icon('pinoff', 17) + '지금 위치를 확인하지 못하고 있어요</span>';
-      if (state.timeAlarm) {
-        var last = state.passed > 0 && state.passedAt;
-        title = spoken(state.timeAlarm) + '에 알람이 울려요';
-        sub = (last ? '마지막으로 지난 ' + esc(trip.stops[state.passed].n) + '(' + hhmm(state.passedAt) + ') 시각으로 계산했어요.' : '출발 시각으로 계산했어요.') + ' 위치를 다시 찾으면 바로 고쳐요.';
-      } else {
-        title = '내릴 곳을 확인해 주세요';
-        sub = '위치를 다시 찾으면 이어서 알려 드려요.';
-      }
-    } else if (state.phase === 'next' || state.phase === 'soon' || state.phase === 'now') {
-      full = true;
-      small = name + (state.phase === 'next' ? (eta != null ? ' · 약 ' + span(minutes(eta)) : '') : away ? ' · ' + away : '') + gps;
-      title = state.phase === 'next' ? '다음 정류장에서 내려요' : state.phase === 'soon' ? '곧 내려요' : '이번 정류장에서 내려요';
+      out.icon = 'pinoff';
+      out.big = state.timeAlarm ? spoken(state.timeAlarm) + '에 알람이 울려요' : '내릴 곳을 확인해 주세요';
+      out.sub = state.timeAlarm ? '위치를 못 찾아 시간표로 안내 중이에요' : '위치를 찾으면 이어서 알려 드려요';
+      out.brief = '위치 찾는 중';
+    } else if (near) {
+      out.full = true;
+      out.big = state.phase === 'next' ? '다음 정류장에서 내려요' : state.phase === 'soon' ? '곧 내려요' : '이번 정류장에서 내려요';
+      out.brief = state.phase === 'next' ? (eta != null ? '약 ' + span(minutes(eta)) : '') : state.away != null ? meters(state.away) + ' 앞' : '';
+      out.sub = name + (out.brief ? ' · ' + out.brief : '');
     } else if (state.phase === 'ride') {
-      var at = Math.max(0, state.passed) + 1;
-      small = (eta != null ? '하차까지 ' + span(minutes(eta)) : trip.name) + gps;
-      title = state.left + '개 정류장 남았어요';
-      sub = '다음 정류장 <b>' + esc(trip.stops[at].n) + '</b>' + (times[at] ? ' ' + hhmm(times[at]) : '');
+      out.big = state.left + '개 정류장 남음';
+      out.brief = eta != null ? '하차까지 ' + span(minutes(eta)) : name;
+      out.sub = out.brief + (eta != null && times[trip.to] ? ' · ' + spoken(times[trip.to]) + '쯤' : '');
     } else {
       var wait = Math.ceil((trip.dep - now()) / 60);
-      small = (wait > 0 ? trip.depText + ' 출발까지 ' + span(wait) : trip.depText + ' 셔틀을 기다리고 있어요') + gps;
-      title = big(trip.stops[0].n) + '에서 타세요';
+      out.big = wait > 0 ? span(wait) + ' 뒤 출발' : trip.depText + ' 셔틀을 기다리고 있어요';
+      out.brief = wait > 0 ? trip.depText : '';
+      if (wait > 0) out.big += ' · ' + trip.depText;
+      out.sub = trip.stops[0].n + '에서 타세요';
     }
-    return '<div class="go-status' + (full ? ' is-full' : '') + '"><div class="go-status-text"><div class="go-small">' + small + '</div><div class="go-big' + (state.phase === 'wait' && !state.reserved && !state.lost && trip.stops[0].n.length > 10 ? ' is-long' : '') + '">' + title + '</div>' + (sub ? '<div class="go-sub">' + sub + '</div>' : '') + '</div>' +
-      '<button type="button" class="go-settings" data-do="settings">' + icon('sliders', 20) + '설정</button></div>' +
-      (!state.reserved && PROBLEMS[state.problem] ? '<button type="button" class="go-problem" data-do="problem">' + PROBLEMS[state.problem][1] + '<span>설정 열기</span></button>' : '') +
-      (state.reserved ? '' : barHtml(trip));
+    if (!out.icon && riding() && !state.reserved && state.fixAt && now() - state.fixAt <= 60) out.icon = 'locate';
+    return out;
   }
-  function barHtml(trip) {
-    var k = trip.to, end = trip.stops[k].s, eta = etaNow();
-    function share(i) { return end ? Math.min(1, trip.stops[i].s / end) : i / k; }
-    var at = 0;
-    if (riding()) at = end && eta != null ? Math.max(share(Math.max(0, state.passed)), 1 - eta / end) : share(Math.max(0, state.passed));
-    at = Math.max(0, Math.min(0.93, at));
-    return '<div class="go-bar" aria-hidden="true"><i style="width:' + (at * 100).toFixed(1) + '%"></i>' + trip.stops.slice(1, k).map(function (stop, i) {
-      var x = share(i + 1);
-      return '<u class="' + (x <= at ? 'is-past' : '') + '" style="left:' + (x * 100).toFixed(1) + '%"></u>';
-    }).join('') + '<b>' + icon('bell', 12, 2.6) + '</b><span style="left:' + (at * 100).toFixed(1) + '%">' + BUS + '</span></div>';
+  function wordsHtml(said) {
+    return '<b>' + esc(said.big) + '</b><span' + (said.icon === 'pinoff' ? ' class="is-lost"' : '') + '>' + (said.icon === 'locate' ? '<i role="img" aria-label="실제 위치로 확인 중">' + icon('locate', 13, 2.4) + '</i>' : said.icon ? icon(said.icon, 14, 2.4) : '') + '<em>' + esc(said.sub) + '</em></span>';
   }
-  function listHtml(trip, times) {
-    var k = trip.to, passed = riding() ? Math.max(0, state.passed) : -1, html = '';
-    // Near the stop by its place: a stop missed on the way must not leave the bus further back in the list.
-    if ((state.phase === 'soon' || state.phase === 'now') && state.why === 'gps') passed = Math.max(passed, k - 1);
-    trip.stops.slice(0, k + 1).forEach(function (stop, i) {
-      var past = i <= passed, last = i === k;
-      html += '<li class="go-stop' + (past ? ' is-past' : '') + (last ? ' is-last' : '') + (i === passed ? ' is-from' : '') + (i ? '' : ' is-first') + '"><span class="go-rail"><i>' + (last ? icon('bell', 14, 2.5) : '') + '</i></span>' +
-        '<div class="go-stop-main"><div><b>' + esc(stop.n) + '</b>' + (i ? '' : ' <em>승차</em>') + (last ? '<p>' + (state.phase === 'now' || state.phase === 'soon' ? '여기서 내려요' : '여기서 내려요 · 가까워지면 알람') + '</p>' : '') + '</div>' +
-        '<time>' + (times[i] ? hhmm(times[i]) : '') + '</time></div></li>';
-      if (i === passed && !last) html += '<li class="go-here"><span class="go-rail"><i>' + BUS + '</i></span><div>' + (state.lost ? '이쯤 지나고 있을 거예요' : '지금 여기를 지나고 있어요') + '</div></li>';
-    });
-    var walk = trip.view && trip.view.walk, place = trip.view && trip.view.place;
-    if (walk && place && k === walk.to) {
-      html += '<li class="go-after"><img src="/images/walk_icon.png" width="22" height="22" alt=""><div>도보 ' + host.distance(walk.m) + (walk.min ? ' · <b>' + walk.min + '분</b>' : '') + '</div></li>' +
-        '<li class="go-after"><img src="/images/arrive_icon.png" width="26" height="26" alt="도착"><div><b>' + esc(place.name) + '</b></div><time>' + (times[k] && walk.min ? hhmm(times[k] + walk.min * 60) : '') + '</time></li>';
-    }
-    return html;
+  // How far of the way the bus has come, 0 to 1; share: where on it each stop is.
+  function share(trip, i) { var end = trip.stops[trip.to].s; return end ? Math.min(1, trip.stops[i].s / end) : i / trip.to; }
+  function progress(trip) {
+    var end = trip.stops[trip.to].s, eta = etaNow(), at = 0;
+    if (riding()) at = Math.max(share(trip, Math.max(0, Number(state.passed) || 0)), end && eta != null ? 1 - eta / end : 0);
+    return Math.max(0, Math.min(0.93, at));
   }
-  function footHtml(trip, times) {
-    var k = trip.to, name = esc(trip.stops[k].n);
-    if (state.reserved) return '<div><b>예약됨</b><span>' + day(trip.dep) + ' ' + trip.depText + ' 출발</span></div>' + '<button type="button" class="go-end" data-do="stop"><span>예약 취소</span></button>';
-    return '<div>' + (times[k] ? '<b>' + spoken(times[k]) + '쯤 하차</b><span>' + name + '</span>' : '<b>' + name + '</b><span>' + esc(trip.name) + '</span>') + '</div>' +
-      '<button type="button" class="go-end" data-do="stop"><span>안내 종료</span></button>';
+  function trackHtml(trip) {
+    var at = progress(trip), left = (at * 100).toFixed(1) + '%';
+    return '<i style="width:calc(' + left + ' + 28px)"></i>' + trip.stops.slice(1, trip.to).map(function (stop, i) {
+      var x = share(trip, i + 1);
+      return x > at + 0.03 ? '<u style="left:' + (x * 100).toFixed(1) + '%"></u>' : '';
+    }).join('') + '<b>' + icon('bell', 12, 2.6) + '</b><span style="left:' + left + '">' + BUS + '</span>';
   }
+  function doneWords(end) {
+    var name = String(end.stop || '');
+    return {
+      big: end.why === 'arrived' ? name + '에 도착했어요' : end.why === 'passed' ? '내릴 정류장을 지났어요' : '안내를 끝냈어요',
+      sub: end.why === 'not-boarded' ? '셔틀에 타지 않은 것 같아 위치 확인을 멈췄어요.' : end.why === 'passed' ? name + '에서 멀어지고 있어 안내를 끝냈어요.' : '안내와 위치 확인을 끝냈어요.'
+    };
+  }
+  function doneMark(end, size) { return '<span class="go-done-mark' + (end.why === 'arrived' ? '' : ' is-other') + '">' + icon(end.why === 'arrived' ? 'check' : 'flag', size, 2.7) + '</span>'; }
   function doneHtml(end) {
-    var trip = end.trip || {}, v = trip.view || {}, walk = v.walk, place = v.place, name = esc(end.stop || '');
-    var title = end.why === 'arrived' ? name + '에 도착했어요' : end.why === 'passed' ? '내릴 정류장을 지났어요' : '안내를 끝냈어요';
-    var text = end.why === 'not-boarded' ? '셔틀에 타지 않은 것 같아 위치 확인을 멈췄어요.' : end.why === 'passed' ? name + '에서 멀어지고 있어 안내를 끝냈어요.' : '안내와 위치 확인을 끝냈어요.';
-    return '<div class="go-done"><span class="go-done-mark' + (end.why === 'arrived' ? '' : ' is-other') + '">' + icon(end.why === 'arrived' ? 'check' : 'flag', 26, 2.6) + '</span><div><h1>' + title + '</h1><p>' + text + '</p></div></div>' +
+    var trip = end.trip || {}, v = trip.view || {}, walk = v.walk, place = v.place, said = doneWords(end);
+    return '<div class="go-done">' + doneMark(end, 26) + '<div><h1>' + esc(said.big) + '</h1><p>' + esc(said.sub) + '</p></div></div>' +
       (end.why === 'arrived' && walk && place && walk.to === trip.to ? '<div class="go-done-walk"><img src="/images/walk_icon.png" width="26" height="26" alt=""><div><b>' + (walk.min ? '걸어서 ' + walk.min + '분 · ' : '걸어서 ') + host.distance(walk.m) + '</b><span>' + esc(place.name) +
         (walk.min ? ' · ' + spoken(Number(end.at) + walk.min * 60) + ' 도착' : '') + '</span></div></div>' : '') + '<div class="go-stack">' + button('확인', 'fill', 'close') + '</div>';
   }
@@ -519,269 +524,264 @@
     el.innerHTML = html;
     return true;
   }
+
+  // ── In the page ──────────────────────────────────────────────────────────────────────────────────
+  var LEVELS = { ride: 7, next: 5 };      // how close the map is over the phone
+  // What is on, or how the last one ended until that was seen: { id, route, base, board, reserved, done }, or null.
+  function current() {
+    var trip = state.on ? state.trip : done && done.trip, v = trip && trip.view;
+    if (!v) return null;
+    return { id: String(trip.id), route: String(v.route_id), base: v.base, board: trip.stops[0].n, reserved: state.on && !!state.reserved, done: !state.on,
+      date: day(trip.dep), depText: trip.depText, remind: day(trip.dep) + ' ' + spoken(trip.dep - REMIND_SEC) };
+  }
+  // The guided route on the page: { card, option, trip: its trip is on the map }, or null.
+  function where() { return state.on || done ? host.shown() : null; }
+  function place() { return state.fixAt && state.lat ? { lat: Number(state.lat), lng: Number(state.lng) } : null; }
   function render() {
-    renderFloat();
+    // The buttons and marks the page has of its own, before what goes into them.
+    var brief = state.on ? state.trip.id + (state.reserved ? '|r' : '') : done ? done.id + '|d' : '';
+    if (brief !== briefWas) {
+      briefWas = brief;
+      passedWas = null;
+      phaseWas = '';
+      host.changed();
+    }
+    if (!state.on && kept()) store(KEEP_KEY, null);
     renderAlarm();
-    renderScreen();
-    var brief = state.on ? state.trip.id + (state.reserved ? '|r' : '') : '';
-    if (brief !== briefWas) { briefWas = brief; host.changed(); }
+    renderMenu();
+    renderPage(where());
     // Minutes go by without a word from the app.
     var wanted = state.on || !!done;
-    if (wanted && !clock) clock = setInterval(function () { if (document.visibilityState === 'visible') { renderFloat(); renderScreen(); } }, 5000);
+    if (wanted && !clock) clock = setInterval(function () { if (document.visibilityState === 'visible') { renderMenu(); renderPage(where()); } }, 5000);
     if (!wanted && clock) { clearInterval(clock); clock = 0; }
   }
-  function renderScreen() {
-    if (!screen) return;
-    screen.el.classList.toggle('is-done', !!done);
-    screen.chip.hidden = !!done;
-    if (done) {
-      put(screen.head, doneHtml(done));
-      put(screen.list, '');
-      put(screen.foot, '');
-      screen.foot.hidden = true;
-      sizeSheet();
-      return;
+  function renderPage(spot) {
+    var onTrip = !!spot && spot.trip;
+    if (!onTrip) host.me(null, false);
+    // Its trip was left before "확인".
+    if (done && !onTrip && !layer) { doneClosed(); return; }
+    watchCard(spot && !onTrip ? spot.card : null);
+    renderFloat(spot);
+    renderChip(onTrip && state.on && !state.reserved);
+    renderBar(onTrip && (state.on ? !state.reserved : !!done));
+    renderStrip(spot && !onTrip && state.on && !state.reserved ? spot.card : null);
+    if (!spot || state.reserved) { moveBus(null); return; }
+    keep(false);
+    var trip = state.on ? state.trip : done.trip;
+    if (!trip || !Array.isArray(trip.stops)) return;
+    moveBus(spot.card, trip);
+    if (onTrip) renderTrip(spot, trip);
+  }
+  // On the card's bar the bus stands as far along the ride as it is.
+  function moveBus(card, trip) {
+    var bus = card && card.querySelector('.route-step-bar .route-step-part.is-bus .route-step-icon.bus'), at = card && state.on ? progress(trip) : 0;
+    if (busEl && busEl !== bus) busEl.style.left = '';
+    busEl = bus || null;
+    if (bus) bus.style.left = at ? 'calc(' + (at * 100).toFixed(1) + '% - ' + (at * 20).toFixed(1) + 'px)' : '';
+  }
+  function renderChip(wanted) {
+    if (!wanted) { if (chipEl) chipEl.remove(); chipEl = null; return; }
+    if (chipEl) return;
+    chipEl = document.createElement('div');
+    chipEl.className = 'go-chip';
+    chipEl.innerHTML = icon('bell', 17, 2.2) + '안내 중';
+    document.body.appendChild(chipEl);
+  }
+  // Under the trip, in place of its total: the way so far, two lines, the menu. The button is never drawn anew: what
+  // the app says must not take the finger's tap.
+  function renderBar(wanted) {
+    var foot = host.footer, kind = !wanted ? '' : done ? 'done' : 'ride';
+    if (barEl && (!kind || barEl.__kind !== kind)) { barEl.remove(); barEl = null; }
+    foot.classList.toggle('is-guiding', !!kind);
+    if (!kind) { foot.classList.remove('is-full'); return; }
+    if (!barEl) {
+      barEl = document.createElement('div');
+      barEl.className = 'go-bar is-' + kind;
+      barEl.__kind = kind;
+      barEl.innerHTML = kind === 'done'
+        ? '<div class="go-row">' + doneMark(done, 20) + '<div class="go-words"></div><button type="button" class="go-ok" data-go="ok">확인</button></div>'
+        : '<div class="go-track" aria-hidden="true"></div><div class="go-row"><div class="go-words" role="status"></div><button type="button" class="go-more" data-go="menu" aria-label="안내 메뉴 열기">' + icon('menu', 26, 2.1) + '</button></div>';
+      barEl.addEventListener('click', function (event) {
+        var target = event.target.closest('[data-go]'), what = target && target.getAttribute('data-go');
+        event.stopPropagation();
+        if (what === 'menu') openMenu();
+        else if (what === 'problem') openProblem();
+        else if (what === 'ok') doneClosed();
+      });
     }
-    if (!state.on) return;
-    var trip = state.trip, times = timesOf(trip);
-    screen.foot.hidden = false;
-    put(screen.chip, icon('bell', 17, 2.2) + (state.reserved ? '안내 예약됨' : '안내 중'));
-    var tall = put(screen.head, headHtml(trip, times));
-    var drawn = put(screen.list, listHtml(trip, times));
-    put(screen.foot, footHtml(trip, times));
-    if (tall) sizeSheet();
-    var at = riding() ? state.passed : -1;
-    if (drawn && at !== herePassed && Date.now() - listTouchedAt > 8000) {
-      // The stop just passed stands at the top, the bus under it.
-      var from = screen.list.querySelector('.is-from');
-      screen.list.scrollTop = from && at > 0 ? from.offsetTop : 0;
-      herePassed = at;
-    }
-    drawMap();
-  }
-  function openScreen() {
-    if (!state.on && !done) return;
-    if (screen) { render(); return; }
-    var el = document.createElement('section');
-    el.className = 'go-screen';
-    el.id = 'getoffScreen';
-    el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-modal', 'true');
-    el.setAttribute('aria-label', '하차 안내');
-    el.innerHTML = '<div class="go-map"></div><button type="button" class="go-round go-back" data-do="back" aria-label="뒤로 가기">' + icon('back') + '</button><div class="go-chip"></div>' +
-      '<button type="button" class="go-round go-locate" data-do="locate" aria-label="내 위치 따라가기">' + icon('locate') + '</button>' +
-      '<div class="go-sheet"><div class="go-grab"><i class="go-handle"></i><div class="go-head"></div></div><ul class="go-list"></ul></div><div class="go-foot"></div>';
-    document.body.appendChild(el);
-    function part(name) { return el.querySelector('.' + name); }
-    screen = { el: el, map: part('go-map'), chip: part('go-chip'), sheet: part('go-sheet'), grab: part('go-grab'), head: part('go-head'), list: part('go-list'), foot: part('go-foot'), locate: part('go-locate') };
-    herePassed = null;
-    sheetMode = 'half';
-    el.addEventListener('click', function (event) {
-      var target = event.target.closest('[data-do], [data-go]'), what = target && (target.getAttribute('data-do') || target.getAttribute('data-go'));
-      event.stopPropagation();
-      if (what === 'back') closeTop();
-      else if (what === 'settings') openSettings();
-      else if (what === 'stop') confirmStop();
-      else if (what === 'close') doneClosed();
-      else if (what === 'locate') { view && (view.follow = true); moveMap(true); }
-      else if (what === 'problem') call('settings', { what: state.problem });
-      else if (event.target.closest('.go-grab') && !(drag && drag.moved)) setSheet(sheetMode === 'full' ? 'half' : sheetMode === 'half' ? 'full' : 'half');
-    });
-    screen.list.addEventListener('touchmove', function () { listTouchedAt = Date.now(); }, { passive: true });
-    screen.list.addEventListener('wheel', function () { listTouchedAt = Date.now(); }, { passive: true });
-    bindDrag(screen.grab);
-    render();
-    host.syncBack();
-    host.event('getoff_screen');
-  }
-  function closeScreen() {
-    if (!screen) return;
-    dropMap();
-    hideToast();
-    screen.el.remove();
-    screen = null;
-    renderFloat();
-    host.syncBack();
-  }
-
-  // ── The sheet's three heights ────────────────────────────────────────────────────────────────────
-  function heights() {
-    var room = window.innerHeight, foot = screen.foot.hidden ? host.edgeBottom() : screen.foot.offsetHeight;
-    var full = room - 64 - host.edgeTop(), peek = foot + screen.grab.offsetHeight;
-    var half = Math.max(peek, Math.round(room / 2));
-    if (done) half = full = peek + 12;
-    return { peek: Math.min(peek, full), half: Math.min(half, full), full: full };
-  }
-  function sheetHeight() { return heights()[sheetMode]; }
-  function sizeSheet(px) {
-    if (!screen) return;
-    var foot = screen.foot.hidden ? 0 : screen.foot.offsetHeight, height = px == null ? sheetHeight() : px;
-    screen.sheet.style.height = height + 'px';
-    screen.sheet.style.paddingBottom = foot + 'px';
-    screen.locate.style.bottom = Math.min(height, heights().half) + 12 + 'px';
-  }
-  function setSheet(mode) {
-    sheetMode = mode;
-    sizeSheet();
-    moveMap(false);
-  }
-  function bindDrag(el) {
-    function begin(y) { drag = { y: y, from: sheetHeight(), at: Date.now(), moved: false }; }
-    function move(y) {
-      if (!drag || drag.over || done) return false;
-      var by = drag.y - y;
-      if (!drag.moved && Math.abs(by) < 6) return false;
-      if (!drag.moved) { drag.moved = true; screen.sheet.classList.add('is-dragging'); }
-      drag.by = by;
-      var all = heights();
-      sizeSheet(Math.max(all.peek, Math.min(all.full, drag.from + by)));
-      return true;
-    }
-    function end() {
-      if (!drag || drag.over) return;
-      drag.over = true;
-      if (!drag.moved || !screen) return;
-      screen.sheet.classList.remove('is-dragging');
-      var all = heights(), at = drag.from + drag.by, flick = Math.abs(drag.by) / Math.max(1, Date.now() - drag.at) > 0.5, order = ['peek', 'half', 'full'], best = 'half';
-      if (flick) best = drag.by > 0 ? (order.filter(function (name) { return all[name] > drag.from + 4; })[0] || 'full') : (order.filter(function (name) { return all[name] < drag.from - 4; }).pop() || 'peek');
-      else order.forEach(function (name) { if (Math.abs(all[name] - at) < Math.abs(all[best] - at)) best = name; });
-      setSheet(best);
-    }
-    el.addEventListener('touchstart', function (event) { if (event.touches.length === 1) begin(event.touches[0].clientY); }, { passive: true });
-    el.addEventListener('touchmove', function (event) { if (move(event.touches[0].clientY)) event.preventDefault(); }, { passive: false });
-    el.addEventListener('touchend', end);
-    el.addEventListener('touchcancel', end);
-    el.addEventListener('mousedown', function (event) {
-      begin(event.clientY);
-      function onMove(next) { move(next.clientY); }
-      function onUp() { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); end(); }
-      window.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', onUp);
-    });
-  }
-  window.addEventListener('resize', function () {
-    if (!screen) return;
-    sizeSheet();
-    if (view) { view.map.relayout(); moveMap(true); }
-  });
-
-  // ── The screen's own map: the ride, the stops, the phone ─────────────────────────────────────────
-  function at(lat, lng) { return new kakao.maps.LatLng(lat, lng); }
-  function overlay(position, node, z, y) {
-    var made = new kakao.maps.CustomOverlay({ position: position, content: node, xAnchor: 0.5, yAnchor: y == null ? 0.5 : y, zIndex: z });
-    made.setMap(view.map);
-    return made;
-  }
-  function node(className, html) {
-    var el = document.createElement('div');
-    el.className = className;
-    if (html) el.innerHTML = html;
-    return el;
-  }
-  function drawMap() {
-    if (!view) {
-      // On a cold start from a notification the map script may still be on its way.
-      if (!(window.kakao && kakao.maps && kakao.maps.Map)) return;
-      var stop = state.trip.stops[0];
-      view = { map: new kakao.maps.Map(screen.map, { center: at(stop.lat, stop.lng), level: 4 }), key: '', drawn: [], follow: true, phase: '' };
-      host.mouse(screen.map);
-      kakao.maps.event.addListener(view.map, 'dragstart', function () { if (view) { view.follow = false; screen.locate.classList.add('is-free'); } });
-      kakao.maps.event.addListener(view.map, 'zoom_start', function () { if (view && view.arrows) view.arrows.setMap(null); });
-      kakao.maps.event.addListener(view.map, 'idle', function () { if (view) { screen.map.classList.toggle('is-far', view.map.getLevel() > 5); drawArrows(); } });
-    }
-    var trip = state.trip, key = trip.id + '|' + trip.to;
-    if (view.key !== key) { view.key = key; drawRide(trip); view.phase = ''; }
-    drawMe();
-    var phase = state.phase + (state.fixAt ? '' : '-');
-    if (view.phase !== phase) { view.phase = phase; view.follow = true; moveMap(true); } else if (view.follow) moveMap(false);
-  }
-  function drawRide(trip) {
-    view.drawn.forEach(function (item) { item.setMap(null); });
-    view.drawn = [];
-    var v = trip.view || {}, path = [];
-    trip.stops.slice(0, trip.to).forEach(function (stop, i) {
-      var line = host.decode((v.line || [])[i]);
-      (line.length > 1 ? line : [stop, trip.stops[i + 1]]).forEach(function (point) { path.push(point); });
-    });
-    view.path = path;
-    var points = path.map(function (point) { return at(point.lat, point.lng); });
-    [[12, '#0f1d78', .95], [8, '#1428a0', .92]].forEach(function (style) {
-      var line = new kakao.maps.Polyline({ path: points, strokeWeight: style[0], strokeColor: style[1], strokeOpacity: style[2] });
-      line.setMap(view.map);
-      view.drawn.push(line);
-    });
-    var walk = v.walk, place = v.place;
-    if (walk && place && trip.to === walk.to) {
-      var way = (walk.path || []).map(function (point) { return at(point[0], point[1]); });
-      if (way.length < 2) way = [at(trip.stops[trip.to].lat, trip.stops[trip.to].lng), at(place.lat, place.lng)];
-      var dots = new kakao.maps.Polyline({ path: way, strokeWeight: 5, strokeColor: '#4b5563', strokeOpacity: .9, strokeStyle: 'shortdot' });
-      dots.setMap(view.map);
-      view.drawn.push(dots, overlay(at(place.lat, place.lng), node('go-pin', '<img src="/images/arrive_icon.png" width="38" height="38" alt="도착">'), 5, 1));
-    }
-    trip.stops.slice(0, trip.to + 1).forEach(function (stop, i) {
-      var first = !i, last = i === trip.to, html = first ? '<img src="/images/start_icon.png" width="38" height="38" alt="출발">' : last ? '<i>' + icon('bell', 16, 2.4) + '</i>' : '<i></i>';
-      view.drawn.push(overlay(at(stop.lat, stop.lng), node('go-mark' + (first ? ' is-first' : last ? ' is-last' : ''), html + '<span>' + esc(stop.n) + '</span>'), last ? 7 : first ? 6 : 4));
-    });
-  }
-  function drawMe() {
-    if (!state.fixAt || !state.lat) { if (view.me) view.me.setMap(null); view.me = null; return; }
-    var position = at(state.lat, state.lng);
-    if (!view.me) view.me = overlay(position, view.meEl = node('go-me', '<i></i>'), 9);
-    else view.me.setPosition(position);
-    view.meEl.classList.toggle('is-lost', !!state.lost);
-  }
-  // White arrows along the line, in one drawing over what is in sight; made again when the map has come to rest.
-  function drawArrows() {
-    if (view.arrows) view.arrows.setMap(null);
-    view.arrows = null;
-    var box = screen.map, width = box.clientWidth, height = box.clientHeight, projection = view.map.getProjection(), marks = '', left = 20, prev = null, count = 0;
-    (view.path || []).forEach(function (point) {
-      var spot = projection.containerPointFromCoords(at(point.lat, point.lng));
-      if (prev && Math.max(prev.x, spot.x) > -20 && Math.min(prev.x, spot.x) < width + 20 && Math.max(prev.y, spot.y) > -20 && Math.min(prev.y, spot.y) < height + 20) {
-        var dx = spot.x - prev.x, dy = spot.y - prev.y, length = Math.sqrt(dx * dx + dy * dy), turn = Math.atan2(dy, dx) * 180 / Math.PI;
-        for (; left <= length && count < 90; left += 40) {
-          var x = prev.x + dx * left / length, y = prev.y + dy * left / length;
-          if (x > -10 && y > -10 && x < width + 10 && y < height + 10) { marks += '<path transform="translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ') rotate(' + turn.toFixed(0) + ')" d="M-2.5 -3.4L3.6 0L-2.5 3.4Z"/>'; count += 1; }
-        }
-        left = Math.max(0, left - length);
+    if (barEl.parentNode !== foot) foot.appendChild(barEl);
+    var tall = foot.offsetHeight, lines = barEl.querySelector('.go-words'), problem = barEl.querySelector('.go-problem');
+    if (kind === 'done') {
+      barEl.classList.toggle('is-other', done.why !== 'arrived');
+      var said = doneWords(done);
+      put(lines, wordsHtml({ big: said.big, sub: said.sub.replace(/\.$/, '') }));
+      foot.classList.remove('is-full');
+    } else {
+      var trip = state.trip;
+      said = words(trip, timesOf(trip));
+      foot.classList.toggle('is-full', said.full);
+      put(barEl.firstChild, trackHtml(trip));
+      put(lines, wordsHtml(said));
+      if (!!problem !== !!PROBLEMS[state.problem] || (problem && problem.__what !== state.problem)) {
+        if (problem) problem.remove();
+        if (PROBLEMS[state.problem]) { barEl.insertAdjacentHTML('beforeend', problemHtml()); barEl.lastChild.__what = state.problem; }
       }
-      prev = spot;
+    }
+    if (foot.offsetHeight !== tall || !barEl.__placed) { barEl.__placed = true; host.sized(); }
+  }
+  // On the card in the list, under its times: the same words in one line, and the way to the trip.
+  function renderStrip(card) {
+    if (stripEl && (!card || !card.contains(stripEl))) { stripEl.remove(); stripEl = null; }
+    if (!card) return;
+    if (!stripEl) {
+      stripEl = document.createElement('button');
+      stripEl.type = 'button';
+      stripEl.className = 'go-strip';
+      stripEl.addEventListener('click', function (event) { event.preventDefault(); event.stopPropagation(); openTrip(); });
+      var head = card.querySelector('.route-time-summary-head');
+      if (head) head.insertAdjacentElement('afterend', stripEl); else card.appendChild(stripEl);
+    }
+    var said = words(state.trip, timesOf(state.trip)), big = said.big.replace(/ · \d{2}:\d{2}$/, '');
+    put(stripEl, icon(said.icon || 'bell', 17, 2.2) + '<span><b>' + esc(big) + '</b>' + (said.brief ? ' · ' + esc(said.brief) : '') + '</span>' + icon('right', 16, 2.2));
+    stripEl.setAttribute('aria-label', big + (said.brief ? ', ' + said.brief : '') + ', 안내 보기');
+  }
+  // Whether the card is in sight, so that the mark over the other screens is not there twice.
+  function watchCard(card) {
+    if (cardWatched === card) return;
+    if (cardWatched && cardWatcher) cardWatcher.unobserve(cardWatched);
+    cardWatched = card;
+    cardSeen = !!card;
+    if (!card || typeof window.IntersectionObserver !== 'function') return;
+    if (!cardWatcher) cardWatcher = new window.IntersectionObserver(function (entries) {
+      var last = entries.filter(function (entry) { return entry.target === cardWatched; }).pop(), seen = !!last && last.isIntersecting && last.intersectionRect.height > 90;
+      if (!last || seen === cardSeen) return;
+      cardSeen = seen;
+      renderFloat(where());
+    }, { threshold: [0, 0.1, 0.2, 0.3, 0.5] });
+    cardWatcher.observe(card);
+  }
+
+  // ── The stops and the map of the trip ────────────────────────────────────────────────────────────
+  function renderTrip(spot, trip) {
+    if (!spot.card.querySelector('.route-step-trip')) return;
+    var passed = passedStop(trip), began = passed >= 0 && host.openStops(spot.card), me = state.on ? place() : null;
+    if (began) { passedWas = null; phaseWas = ''; touchedAt = 0; settling = Date.now() + 6000; }
+    var line = drawStops(spot, trip, passed);
+    if (!host.list.__goTouch) {
+      host.list.__goTouch = true;
+      ['touchmove', 'wheel'].forEach(function (type) { host.list.addEventListener(type, function () { touchedAt = Date.now(); }, { passive: true }); });
+    }
+    if (line && (passed !== passedWas || Date.now() < settling) && Date.now() - touchedAt > 8000) {
+      passedWas = passed;
+      host.scrollTo(line, 56);   // the stop just passed over it
+    }
+    if (!me) return;
+    host.me(me, !!state.lost);
+    // The map goes to the phone as the ride begins, and closer with each step; then it follows, unless moved by hand.
+    var phase = riding() ? state.phase : '';
+    if (phase !== phaseWas) { phaseWas = phase; if (phase) { host.follow(me, LEVELS[phase] || 3, true, began ? 350 : 0); return; } }
+    host.follow(me, 0, false, 0);
+  }
+  // The page's own rows of the trip: those behind the bus in grey, where it is now between them, the bell at the stop to
+  // get off at, and their times as the ride goes. Answers the row to keep in sight.
+  function drawStops(spot, trip, passed) {
+    var block = spot.card.querySelector('.route-step-trip'), k = trip.to, times = timesOf(trip), ids = trip.view && trip.view.ids || [];
+    if (!block) return null;
+    var from = block.querySelector('.is-ride-from'), to = block.querySelector('.is-ride-to'), list = block.querySelector('.route-trip-stops:not([data-ride])'), table = list && list.firstChild;
+    var here = passed >= 0 && passed < k, near = state.on && riding() && state.phase !== 'ride' && !state.lost, live = state.on && passed >= 0;
+    var key = [trip.id, k, passed, near, !!state.lost, !!done, live ? times.map(function (at) { return at ? hhmm(at) : ''; }).join() : ''].join('|');
+    if (block.__go === key && (!table || table.__go === key)) return block.__goLine || null;
+    block.__go = key;
+    if (table) table.__go = key;
+    block.classList.add('go-on');
+    block.querySelectorAll('.go-here, .go-further, .go-mark, .go-say').forEach(function (el) { el.remove(); });
+    ['go-off', 'go-last', 'go-through'].forEach(function (name) { block.querySelectorAll('.' + name).forEach(function (el) { el.classList.remove(name); }); });
+    // Each row with the stop of the trip it is: the page may show this route to another stop than the one to get off at.
+    var rows = [], last = 0;
+    function find(id) { for (var i = last + 1; i < ids.length; i += 1) if (ids[i] === id) return i; return -1; }
+    if (from) rows.push({ el: from, i: 0, point: true });
+    if (list) list.querySelectorAll('.route-stop-item').forEach(function (el) {
+      var eta = el.querySelector('.route-stop-eta'), i = eta ? find(eta.getAttribute('data-stop-uuid') || eta.getAttribute('data-stop-name')) : -1;
+      if (i > 0) { last = i; rows.push({ el: el, i: i }); }
     });
-    if (!marks) return;
-    var el = node('go-arrows', '<svg width="' + width + '" height="' + height + '" fill="#fff" aria-hidden="true">' + marks + '</svg>');
-    view.arrows = overlay(projection.coordsFromContainerPoint(new kakao.maps.Point(width / 2, height / 2)), el, 3);
+    var end = find(host.alight(spot.option));
+    if (end < 0) end = last ? last + 1 : k;
+    if (to) rows.push({ el: to, i: end, point: true });
+    // Another stop than the page's own trip goes to. Not the walk from there; the stops go on to it, or end with it.
+    var own = to && k !== end ? to.closest('.route-trip-spot') || to : null;
+    for (var next = own && own.nextElementSibling; next; next = next.nextElementSibling) next.classList.add('go-off');
+    if (own && k < end) {
+      own.classList.add('go-off');
+      rows.forEach(function (row) { if (row.i > k) row.el.classList.add('go-off'); else if (row.i === k) row.el.classList.add('go-last'); });
+    } else if (own) {
+      var more = document.createElement('div');
+      to.classList.add('go-through');
+      more.className = 'go-further';
+      more.innerHTML = trip.stops.slice(end + 1, k + 1).map(function (stop, i) {
+        return '<div class="route-stop-item"><div class="route-stop-line"><span class="route-stop-label">' + esc(stop.n) + '</span><span class="route-stop-eta">' + (times[end + 1 + i] ? hhmm(times[end + 1 + i]) : '') + '</span></div></div>';
+      }).join('');
+      own.insertAdjacentElement('afterend', more);
+      Array.prototype.forEach.call(more.children, function (el, i) { rows.push({ el: el, i: end + 1 + i }); });
+    }
+    var line = null, bell = null;
+    rows.forEach(function (row) {
+      var mine = row.i === k, time = row.el.querySelector('.route-trip-point-time, .route-stop-eta');
+      row.el.classList.toggle('go-past', row.i <= passed);
+      row.el.classList.toggle('go-bell', mine && !done);
+      if (time && live && row.i >= passed && times[row.i]) time.textContent = hhmm(times[row.i]);
+      if (mine) {
+        bell = row.el;
+        if (!done) {
+          (row.point ? row.el.querySelector('.route-trip-rail') : row.el).insertAdjacentHTML('beforeend', '<i class="go-mark" role="img" aria-label="내릴 정류장">' + icon('bell', 14, 2.4) + '</i>');
+          if (near) row.el.querySelector('.route-trip-point-main, .route-stop-label').insertAdjacentHTML('beforeend', '<p class="go-say">' + (state.phase === 'next' ? '여기서 내려요 · 가까워지면 알람' : '여기서 내려요') + '</p>');
+        }
+      }
+      if (here && row.i === passed) line = row;
+    });
+    if (line) {
+      var mark = document.createElement('div');
+      mark.className = 'go-here';
+      mark.innerHTML = '<i>' + BUS + '</i><span>' + (state.lost ? '이쯤 지나고 있을 거예요' : '지금 여기를 지나고 있어요') + '</span>';
+      var first = line.point && line.i === 0 && list && list.querySelector('.route-stop-item');
+      if (first) first.insertAdjacentElement('beforebegin', mark);
+      else if (line.point && line.i === 0 && to) (to.closest('.route-trip-spot') || to).insertAdjacentElement('beforebegin', mark);
+      else if (line.point) (block.querySelector('.go-further') || to.closest('.route-trip-spot') || to).insertAdjacentElement(block.querySelector('.go-further') ? 'afterbegin' : 'afterend', mark);
+      else line.el.insertAdjacentElement('afterend', mark);
+      line = mark;
+    }
+    // The line of the ride itself, down to its stops, and past them once it is over.
+    block.querySelectorAll('.route-trip-leg.is-bus').forEach(function (leg) {
+      leg.classList.toggle('go-past', passed >= (leg.classList.contains('is-rest') || !list ? end : 0));
+      leg.classList.toggle('go-ridden', passed >= 0);
+    });
+    var walk = trip.view && trip.view.walk, arrive = block.querySelector('.route-trip-point.is-arrive .route-trip-point-time');
+    if (live && walk && walk.to === k && walk.min && times[k] && arrive && to && !to.contains(arrive)) arrive.textContent = hhmm(times[k] + walk.min * 60);
+    return block.__goLine = line || (passed >= k ? bell : null);
   }
-  // The phone (before the ride, the stop too) in the middle of what the sheet leaves of the map.
-  function moveMap(whole) {
-    if (!view || !state.on) return;
-    if (!view.follow) return;
-    screen.locate.classList.remove('is-free');
-    var trip = state.trip, me = state.fixAt && state.lat ? { lat: state.lat, lng: state.lng } : null, target = me, map = view.map;
-    if (!riding()) {
-      var stop = trip.stops[0];
-      if (whole && me) {
-        var bounds = new kakao.maps.LatLngBounds();
-        bounds.extend(at(me.lat, me.lng));
-        bounds.extend(at(stop.lat, stop.lng));
-        map.setBounds(bounds, 110 + host.edgeTop(), 60, Math.min(sheetHeight(), heights().half) + 50, 60);
-        if (map.getLevel() < 3) map.setLevel(3);
-      } else if (whole) map.setLevel(3);
-      if (me && !whole) return;
-      target = me && map.getLevel() > 3 ? null : stop;
-    } else if (whole) map.setLevel(state.phase === 'ride' ? 7 : state.phase === 'next' ? 5 : 3);
-    if (!target) return;
-    var projection = map.getProjection(), room = window.innerHeight, low = Math.min(sheetHeight(), heights().half);
-    var spot = projection.containerPointFromCoords(at(target.lat, target.lng)), middle = (60 + host.edgeTop() + room - low) / 2;
-    if (!whole && Math.abs(spot.x - screen.map.clientWidth / 2) < 24 && Math.abs(spot.y - middle) < 24) return;
-    var centre = projection.coordsFromContainerPoint(new kakao.maps.Point(spot.x, spot.y + room / 2 - middle));
-    if (whole) map.setCenter(centre); else map.panTo(centre);
+
+  // ── The way back to the trip ─────────────────────────────────────────────────────────────────────
+  // The route as the page had it, kept while the guidance is on: an app that was closed opens on the same trip.
+  function kept() { try { return JSON.parse(store(KEEP_KEY) || 'null'); } catch (e) { return null; } }
+  var keptId = '';
+  function keep(anew) {
+    if (!state.on || (!anew && keptId === state.trip.id)) return;
+    var was = kept(), spot = where();
+    if (!anew && was && was.id === state.trip.id) { keptId = was.id; return; }
+    var route = spot && host.keep(spot.option, spot.card);
+    if (!route) return;
+    keptId = state.trip.id;
+    store(KEEP_KEY, JSON.stringify({ id: keptId, route: route }));
   }
-  function dropMap() {
-    if (!view) return;
-    view.drawn.forEach(function (item) { item.setMap(null); });
-    if (view.me) view.me.setMap(null);
-    if (view.arrows) view.arrows.setMap(null);
-    view = null;
+  // The trip on the page, wherever the page is now. Where that cannot be, the menu says how the ride goes.
+  function openTrip() {
+    if (!state.on) return Promise.resolve();
+    var trip = state.trip, was = kept(), line = String(trip.id).split('|')[0];
+    if (layer) closeLayer(true);
+    return host.openTrip(trip, was && String(was.id).split('|')[0] === line ? was.route : null).then(null, function () { return false; }).then(function (opened) {
+      if (!state.on || state.trip.id !== trip.id) return;
+      if (opened) { host.event('getoff_screen'); render(); }
+      else if (!layer && !alarmEl) openMenu();
+    });
   }
 
   // ── The alarm over everything, and the small mark on other screens ───────────────────────────────
@@ -801,20 +801,22 @@
         if (!event.target.closest('[data-go]')) return;
         state.ringing = false;
         call('ack');
-        if (!state.reserved) openScreen();
+        if (!state.reserved) openTrip();
         render();
       });
       document.body.appendChild(alarmEl);
     }
+    var set = state.settings || {sound: true, vibrate: true};
     var text = byTime ? '위치를 확인하지 못해<br>시간표로 계산해 미리 알려 드려요'
       : [eta != null ? '약 ' + span(minutes(eta)) + ' 남음' : '', state.away != null ? meters(state.away) + ' 앞' : ''].filter(Boolean).join(' · ');
     put(alarmEl, '<span class="go-alarm-bell">' + icon('bell', 40, 2.2) + '</span><div class="go-alarm-small">곧 내려요</div><h1 class="' + (name.length > 14 ? 'is-longer' : name.length > 6 ? 'is-long' : '') + '">' + esc(name) + '</h1><div class="go-alarm-text">' + text + '</div>' +
       (byTime || state.passed < k - 1 ? '' : '<div class="go-alarm-way"><div><i></i>' + esc(trip.stops[k - 1].n) + ' 지남</div><u></u><div class="is-next"><i></i>' + esc(name) + '</div></div>') +
-      '<span class="go-alarm-space"></span><button type="button" class="go-alarm-off" data-go="ack">알람 끄기</button><p>끌 때까지 소리와 진동이 이어져요</p>');
+      '<span class="go-alarm-space"></span><button type="button" class="go-alarm-off" data-go="ack">알람 끄기</button><p>끌 때까지 ' + (!set.sound ? '진동이' : set.vibrate ? '소리와 진동이' : '소리가') + ' 이어져요</p>');
     if (fresh) { if (layer) closeLayer(true); host.syncBack(); }
   }
-  function renderFloat() {
-    var wanted = state.on && !screen && !state.ringing;
+  // Not where the guidance is on the screen already: under its trip, or on its card in the list.
+  function renderFloat(spot) {
+    var wanted = state.on && !state.ringing && !(spot && (spot.trip || cardSeen));
     if (!wanted) { if (floatEl) { floatEl.remove(); floatEl = null; } return; }
     var trip = state.trip, eta = etaNow(), name = esc(trip.stops[trip.to].n), top = '', low = name;
     if (state.reserved) { top = '하차 안내 예약됨'; low = day(trip.dep) + ' ' + trip.depText + ' 출발'; }
@@ -827,7 +829,7 @@
       floatEl = document.createElement('button');
       floatEl.type = 'button';
       floatEl.className = 'go-float';
-      floatEl.addEventListener('click', openScreen);
+      floatEl.addEventListener('click', openTrip);
       document.body.appendChild(floatEl);
     }
     put(floatEl, '<i>' + (state.reserved ? icon('bell', 20) : BUS) + '</i><span><b>' + top + '</b><em>' + low + '</em></span>');
@@ -837,7 +839,6 @@
   function closeTop() {
     if (alarmEl) return true;      // it is turned off by its button only
     if (layer) { closeLayer(); return true; }
-    if (screen) { if (done) doneClosed(); else closeScreen(); return true; }
     return false;
   }
   var previous = window.ShuttleGoAppBackHandler, legacy = window.shuttleGoBack;
@@ -852,46 +853,46 @@
   // ── Looks ────────────────────────────────────────────────────────────────────────────────────────
   var style = document.createElement('style');
   style.textContent = [
-    '.go-screen,.go-layer,.go-alarm,.go-float,.go-toast{font-family:inherit;letter-spacing:-0.03em;word-break:keep-all;overflow-wrap:anywhere;color:#111827;font-size:15px;line-height:1.35;box-sizing:border-box;-webkit-tap-highlight-color:transparent}',
-    '.go-screen *,.go-layer *,.go-alarm *,.go-float *{box-sizing:border-box}',
-    '.go-screen button,.go-layer button,.go-alarm button,.go-float{font:inherit;letter-spacing:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}',
-    '.go-screen svg,.go-layer svg,.go-alarm svg,.go-float svg{display:block;flex:0 0 auto}',
-    '.go-screen h1,.go-layer h1,.go-alarm h1,.go-screen p,.go-layer p,.go-alarm p{margin:0}',
-    '.go-screen{position:fixed;inset:0;z-index:5000;overflow:hidden;background:#fff}',
-    '.go-map{position:absolute;inset:0}',
-    '.go-round{position:absolute;display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#fff;box-shadow:0 2px 10px rgba(15,23,42,.22);z-index:2}',
-    '.go-back{left:12px;top:calc(12px + var(--edge-top,0px))}',
-    '.go-locate{right:12px;transition:bottom .25s ease;color:#1428a0}.go-locate.is-free{color:#111827}.is-done .go-locate{display:none}',
-    '.go-chip:not([hidden]){position:absolute;left:50%;top:calc(15px + var(--edge-top,0px));transform:translateX(-50%);display:flex;align-items:center;gap:6px;height:38px;padding:0 16px 0 13px;border-radius:19px;background:#1428a0;color:#fff;font-size:14px;font-weight:700;white-space:nowrap;box-shadow:0 2px 10px rgba(15,23,42,.22);z-index:2}',
-    '.go-sheet{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;overflow:hidden;border-radius:20px 20px 0 0;background:#fff;box-shadow:0 -2px 14px rgba(15,23,42,.14);transition:height .25s ease;z-index:3}.go-sheet.is-dragging{transition:none}',
-    '.go-grab{flex:0 0 auto;touch-action:none;cursor:grab}',
+    // Under the trip.
+    '.route-trip-footer.is-guiding:not([hidden]){display:block;padding:0 0 var(--sheet-bottom,0px);border-top:0;box-shadow:0 -3px 12px rgba(15,23,42,.1)}.route-trip-footer.is-guiding.is-full{background:#1428a0}.route-trip-footer.is-guiding>:not(.go-bar){display:none}',
+    '.go-bar,.go-strip,.go-chip{font-family:inherit;letter-spacing:-0.03em;word-break:keep-all;color:#111827;line-height:1.35;box-sizing:border-box;-webkit-tap-highlight-color:transparent}.go-bar *,.go-strip *{box-sizing:border-box}.go-bar svg,.go-strip svg,.go-chip svg{display:block;flex:0 0 auto}.go-bar button,.go-row button{font:inherit;letter-spacing:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}',
+    '.go-track{position:relative;height:4px;margin:0 28px}.go-track::before{content:"";position:absolute;left:-28px;right:-28px;top:0;height:4px;background:#d9dee6}.go-track>i{position:absolute;left:-28px;top:0;height:4px;background:#1428a0}.go-track>u{position:absolute;top:0;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:#8b95a3}',
+    '.go-track>b{position:absolute;right:-11px;top:-9px;display:flex;align-items:center;justify-content:center;width:22px;height:22px;border:2px solid #fff;border-radius:50%;background:#dc2626;color:#fff}.go-track>span{position:absolute;top:-11px;display:flex;align-items:center;justify-content:center;width:26px;height:26px;margin-left:-13px;border:2.5px solid #1428a0;border-radius:50%;background:#fff;color:#1428a0;transition:left .6s ease}.go-track>span svg{width:14px;height:14px}',
+    '.is-full .go-track::before{background:rgba(255,255,255,.35)}.is-full .go-track>i,.is-full .go-track>u{background:#fff}.is-full .go-track>b{border-color:#1428a0}.is-full .go-track>span{border-color:#fff;box-shadow:0 0 0 1.5px #1428a0}',
+    '.go-row{display:flex;align-items:center;gap:10px;padding:17px 18px 14px}.go-words{flex:1;min-width:0}.go-words b{display:block;overflow:hidden;color:#1428a0;font-size:17px;font-weight:800;line-height:22px;text-overflow:ellipsis;white-space:nowrap}.go-words span{display:flex;align-items:center;gap:4px;margin-top:1px;color:#4b5563;font-size:13px;font-weight:500;line-height:18px}.go-words i{flex:0 0 auto;color:#1428a0}.go-words em{min-width:0;overflow:hidden;font-style:normal;text-overflow:ellipsis;white-space:nowrap}.go-words .is-lost{color:#9a3412}',
+    '.go-more{display:flex;align-items:center;justify-content:center;flex:0 0 auto;width:44px;height:44px;margin:-2px -10px -2px 0;padding:0;border:0;background:none}.is-full .go-bar .go-words :is(b,span,i),.is-full .go-bar .go-more{color:#fff}',
+    '.go-problem{display:flex;align-items:center;justify-content:space-between;gap:10px;width:calc(100% - 36px);min-height:44px;margin:0 18px 14px;padding:8px 14px;border:0;border-radius:12px;background:#fff1dc;text-align:left}:is(.go-bar,.go-layer) .go-problem{color:#8a4600;font-size:14px;font-weight:600}.go-problem span{flex:0 0 auto;text-decoration:underline}.go-sets .go-problem{width:100%;margin:10px 0 0}',
+    '.go-bar.is-done{border-top:4px solid #15803d}.go-bar.is-done.is-other{border-top-color:#6b7280}.is-done .go-row{gap:11px;padding:15px 18px}.is-done .go-words b{color:#111827}.is-done .go-words em{white-space:normal}.go-bar .go-done-mark{width:34px;height:34px}.go-bar .go-ok{flex:0 0 auto;height:44px;margin:-5px 0;padding:0;border:0;background:none;color:#fff;font-size:13.5px;font-weight:700}.go-ok::before{content:none}.go-bar .go-ok{border:5px solid transparent;border-radius:22px;background:#1428a0 padding-box;padding:0 18px}',
+    '.go-chip{position:fixed;left:50%;top:calc(15px + var(--edge-top,0px));z-index:18;display:none;align-items:center;gap:6px;height:38px;padding:0 16px 0 13px;border-radius:19px;background:#1428a0;color:#fff;font-size:14px;font-weight:700;white-space:nowrap;box-shadow:0 2px 10px rgba(15,23,42,.22);transform:translateX(-50%);pointer-events:none}body.route-steps-map:not(.route-line-view) .go-chip{display:flex}',
+    // On the card in the list.
+    '.go-strip{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;margin:12px 0 0;padding:6px 10px 6px 12px;border:0;border-radius:12px;background:#eff1fd;color:#1428a0;font-size:15px;text-align:left;cursor:pointer}.go-strip *,.go-float *{pointer-events:none}.go-strip>span{flex:1;min-width:0;color:#374151;font-size:13.5px;font-weight:500}.go-strip b{color:#1428a0;font-size:15px;font-weight:800}',
+    '.route-step-part.is-bus .route-step-icon.bus{transition:left .6s ease}',
+    // The departures in one line.
+    '.step-run-one{display:flex;align-items:center;gap:4px;min-height:30px;margin-top:6px;color:#374151;font-size:13.5px;font-weight:600;font-variant-numeric:tabular-nums}.step-run-one>span{flex:1;min-width:0;white-space:nowrap}.step-run-one b{color:#1428a0;font-weight:800}.step-run-other{display:flex;align-items:center;gap:8px;flex:0 0 auto;height:44px;margin:-7px 0;padding:0 2px 0 6px;border:0;background:none;color:#4b5563;font:inherit;font-size:12.5px;cursor:pointer;-webkit-tap-highlight-color:transparent}',
+    '.route-trip-run-box.has-one{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;padding:8px 8px 8px 8px}.route-trip-run-box.has-one>[data-step-vehicle]{flex:1 1 150px;min-width:0}.route-trip-run-box.has-one .step-run-one{margin-top:0}',
+    // The stops of the trip. The middle of the rail is 25px left of their text.
+    '.go-on .route-trip-stops .route-stop-table{display:block}.go-on .route-trip-stops :is(.route-stop-columns,.route-stop-crowding,.route-stop-crowding-placeholder),.go-on .go-off{display:none!important}.go-on .route-trip-stops{margin-top:0;padding:0}.go-on :is(.route-trip-stops,.go-further) .route-stop-item{position:relative;display:block}.go-on :is(.route-trip-stops,.go-further) .route-stop-line{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:4px 0;box-sizing:border-box;border-bottom:1px solid #f0f2f5}',
+    '.go-on .route-stop-item .route-stop-label{color:#111827;font-size:15px;font-weight:600;line-height:1.35}.go-on .route-stop-item .route-stop-eta{color:#374151;font-size:14px;font-weight:500;text-decoration:none;pointer-events:none}',
+    '.go-on .route-stop-item::before{content:"";position:absolute;z-index:1;left:-31.5px;top:50%;box-sizing:border-box;width:13px;height:13px;margin-top:-6.5px;border:3px solid #1428a0;border-radius:50%;background:#fff}.go-on .route-stop-item.go-past::before{border-color:#aab1bc}.go-on .route-stop-item.go-bell::before{display:none}',
+    '.go-on .go-past.go-past :is(.route-stop-label,.route-stop-eta,.route-trip-point-name,.route-trip-point-role,.route-trip-point-time){color:#6b7280}.go-on .go-past.go-past :is(.route-stop-label,.route-trip-point-name,.route-trip-point-role){font-weight:500}.go-on .go-bell.go-bell :is(.route-stop-label,.route-trip-point-name){font-weight:800}',
+    // What is behind, over the ride's navy line.
+    '.go-on .route-stop-item.go-past::after,.go-here::before,.go-on .go-ridden .route-trip-stops-btn::before{content:"";position:absolute;left:-29px;top:0;bottom:0;width:8px;background:#c5cbd4}.go-on .go-ridden .route-trip-stops-btn{position:relative}.go-on .go-ridden .route-trip-stops-btn::before{top:-17px;bottom:-1px}.go-here::before{bottom:50%}',
+    '.go-on .route-trip-leg.go-past .route-trip-line,.go-on .route-trip-point.go-past:not(.is-arrive).on-ride .route-trip-rail::before,.go-on .route-trip-point.go-past.is-arrive.on-ride .route-trip-rail::before{background:#c5cbd4}',
+    '.go-on .route-stop-item.go-last::after{content:"";position:absolute;left:-29px;top:50%;bottom:-18px;width:8px;background:#fff}.go-through .route-trip-point-role,.go-through .route-trip-rail>*{display:none}.go-through .route-trip-rail::after{content:"";align-self:center;box-sizing:border-box;width:13px;height:13px;border:3px solid #1428a0;border-radius:50%;background:#fff}.go-through.go-past .route-trip-rail::after{border-color:#aab1bc}',
+    '.go-here{position:relative;display:flex;align-items:center;min-height:46px}.go-here>i{position:absolute;z-index:1;left:-38px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:26px;height:26px;border:2.5px solid #1428a0;border-radius:50%;background:#fff;color:#1428a0}.go-here svg{width:14px;height:14px}.go-here>span{flex:1;padding:8px 12px;border-radius:10px;background:#eff1fd;color:#1428a0;font-size:14px;font-weight:700;line-height:1.35}',
+    '.go-mark{position:relative;z-index:2;display:flex;align-items:center;justify-content:center;align-self:center;flex:0 0 auto;width:24px;height:24px;border-radius:50%;background:#dc2626;color:#fff}.go-bell .route-trip-rail>:not(.go-mark){display:none}.route-stop-item>.go-mark{position:absolute;left:-37px;top:50%;margin-top:-12px}.go-say{margin:1px 0 0;color:#dc2626;font-size:13px;font-weight:700}',
+    '.route-trip-rail-list>.go-here,.go-further{margin-left:38px}.go-further::before,.route-trip-rail-list>.go-here::after{content:"";position:absolute;left:-29px;top:-10px;bottom:22px;width:8px;background:#1428a0}.go-further{position:relative;padding-top:4px}.route-trip-rail-list>.go-here::after{top:50%;bottom:-6px}',
+    // The phone's place, as it is followed: a dot in a wide ring, grey while it is not known.
+    '.current-location-marker.go-live .current-location-icon{inset:12.5px;width:auto;height:auto;border:3px solid #fff;border-radius:50%;background:#1a73e8;box-shadow:0 1px 5px rgba(0,0,0,.4)}.current-location-marker.go-live::before{content:"";position:absolute;inset:-4px;border-radius:50%;background:#1a73e8;opacity:.2}.current-location-marker.go-lost .current-location-icon,.current-location-marker.go-lost::before{background:#6b7280}',
+    // The menu.
+    '.go-sets{margin-top:14px}.go-layer .go-row{padding:18px 0 20px}.go-layer .go-btn.is-end{width:100%;height:44px;margin-top:12px;border:1px solid #d5d9df;background:#fff;color:#374151;font-size:15px}.go-sets>.go-set:first-child{border-top:0}',
+    // Its windows, the alarm, the mark over the other screens.
+    '.go-layer,.go-alarm,.go-float,.go-toast{font-family:inherit;letter-spacing:-0.03em;word-break:keep-all;overflow-wrap:anywhere;color:#111827;font-size:15px;line-height:1.35;box-sizing:border-box;-webkit-tap-highlight-color:transparent}',
+    '.go-layer *,.go-alarm *,.go-float *{box-sizing:border-box}',
+    '.go-layer button,.go-alarm button,.go-float{font:inherit;letter-spacing:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}',
+    '.go-layer svg,.go-alarm svg,.go-float svg{display:block;flex:0 0 auto}',
+    '.go-layer h1,.go-alarm h1,.go-layer p,.go-alarm p{margin:0}',
     '.go-handle{display:block;width:40px;height:4px;margin:10px auto;border-radius:2px;background:#cfd3d9}',
-    '.go-status{display:flex;gap:12px;align-items:flex-start;padding:4px 18px 14px}.go-status-text{flex:1;min-width:0}',
-    '.go-small{display:flex;flex-wrap:wrap;align-items:center;gap:3px 7px;min-height:22px;color:#4b5563;font-size:14px;font-weight:600}',
-    '.go-big{margin-top:2px;overflow-wrap:break-word;font-size:25px;font-weight:900;line-height:1.25}.go-big.is-long{font-size:20px}.go-sub{margin-top:4px;color:#4b5563;font-size:14.5px;line-height:1.45}.go-sub b{color:#111827;font-weight:700}',
-    '.go-gps{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px 0 6px;border-radius:11px;background:#eff1fd;color:#1428a0;font-size:12px;white-space:nowrap}',
-    '.go-lost{display:inline-flex;align-items:center;gap:5px;color:#9a3412}',
-    '.go-settings{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;flex:0 0 auto;width:52px;height:48px;padding:0;border:0;border-radius:12px;background:#f2f4f7}.go-screen .go-settings{font-size:11px;font-weight:600}',
-    '.go-status.is-full{margin:4px 12px 8px;padding:14px 14px 16px;border-radius:16px;background:#1428a0;color:#fff}.is-full .go-small{color:#dfe4ff}.is-full .go-gps,.is-full .go-settings{background:#2f43b5;color:#fff}',
-    '.go-problem{display:flex;align-items:center;justify-content:space-between;gap:10px;width:calc(100% - 36px);min-height:44px;margin:0 18px 14px;padding:8px 14px;border:0;border-radius:12px;background:#fff1dc;text-align:left}.go-screen .go-problem{color:#8a4600;font-size:14px;font-weight:600}.go-problem span{flex:0 0 auto;text-decoration:underline}',
-    '.go-bar{position:relative;height:8px;margin:8px 28px 18px;border-radius:4px;background:#e1e6ed}.is-full~.go-bar{margin-top:20px}.go-bar>i{position:absolute;left:-4px;top:0;height:8px;padding-left:4px;box-sizing:content-box;border-radius:4px;background:#1428a0}',
-    '.go-bar u{position:absolute;top:1px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:#9aa3af}.go-bar u.is-past{background:#8ea0ee}',
-    '.go-bar>b{position:absolute;right:-10px;top:-6px;display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#dc2626;color:#fff}',
-    '.go-bar>span{position:absolute;top:-8px;display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin-left:-12px;border:2.5px solid #1428a0;border-radius:50%;background:#fff;color:#1428a0}.go-bar>span svg{width:13px;height:13px}',
-    '.go-list{position:relative;flex:1 1 auto;min-height:0;margin:0;padding:2px 18px 18px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;list-style:none;border-top:8px solid #f2f4f7}.is-done .go-list{display:none}',
-    '.go-stop,.go-here,.go-after{display:flex;gap:12px;align-items:stretch}',
-    '.go-rail{position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 26px}.go-rail::before,.go-rail::after{content:"";position:absolute;left:10px;width:6px;height:50%;background:#1428a0}.go-rail::before{top:0}.go-rail::after{top:50%}',
-    '.go-rail>i{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;width:13px;height:13px;border:3px solid #1428a0;border-radius:50%;background:#fff}',
-    '.is-past .go-rail::before,.is-past .go-rail::after,.go-here .go-rail::before{background:#c5cbd4}.is-past .go-rail>i{border-color:#aab1bc}.is-first .go-rail::before,.is-last .go-rail::after{display:none}',
-    '.is-last .go-rail>i{width:24px;height:24px;border:0;background:#dc2626;color:#fff}.go-here .go-rail>i{width:26px;height:26px;border-width:2.5px;color:#1428a0}.go-here .go-rail svg{width:14px;height:14px}',
-    '.go-stop-main{display:flex;flex:1;min-width:0;align-items:center;justify-content:space-between;gap:10px;min-height:45px;padding:6px 0;border-bottom:1px solid #f0f2f5}.go-stop-main>div{min-width:0}.is-last .go-stop-main{min-height:58px;border-bottom:0}',
-    '.go-stop-main b{font-size:15px;font-weight:600}.is-past .go-stop-main b{color:#6b7280;font-weight:500}.is-last .go-stop-main b{font-size:16px;font-weight:800}.go-stop-main em{color:#6b7280;font-size:14px;font-style:normal}.go-stop-main p{margin-top:3px;color:#b91c1c;font-size:13.5px;font-weight:600}',
-    '.go-list time{flex:0 0 auto;color:#4b5563;font-size:14.5px;font-variant-numeric:tabular-nums}.is-past time{color:#6b7280}',
-    '.go-here>div{flex:1;margin:4px 0;padding:8px 12px;border-radius:10px;background:#eff1fd;color:#1428a0;font-size:14px;font-weight:700}',
-    '.go-after{align-items:center;min-height:42px}.go-after img{flex:0 0 26px;width:26px;height:26px;object-fit:contain}.go-after>div{flex:1;min-width:0;color:#4b5563;font-size:14.5px}.go-after b{color:#111827;font-weight:700}',
-    '.go-foot:not([hidden]){position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:calc(51px + var(--sheet-bottom,0px));padding:0 14px var(--sheet-bottom,0px) 20px;background:#fff;border-top:1px solid #eef0f3;box-shadow:0 -2px 10px rgba(15,23,42,.06);z-index:4}',
-    '.go-foot>div{min-width:0;color:#1428a0;font-size:13.5px;font-weight:600;line-height:1.3}.go-foot b{display:block;font-size:15px;font-weight:800}.go-foot>div>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-    '.go-end{display:flex;align-items:center;flex:0 0 auto;height:50px;padding:0;border:0;background:none}.go-end span{display:flex;align-items:center;height:34px;padding:0 15px;border:1px solid #d5d9df;border-radius:999px;background:#fff;color:#374151;font-size:14px;font-weight:700;white-space:nowrap}',
     '.go-layer{position:fixed;inset:0;z-index:5200;display:flex;background:rgba(0,0,0,.45);animation:go-in .18s ease}.go-layer.is-sheet{align-items:flex-end}.go-layer.is-dialog{align-items:center;justify-content:center;padding:24px}',
     '@keyframes go-in{from{opacity:0}}@keyframes go-up{from{transform:translateY(40px)}}@media (prefers-reduced-motion:reduce){.go-layer,.is-sheet>.go-window{animation:none}}',
     '.go-window{width:100%;max-height:100%;overflow-y:auto;overscroll-behavior:contain;background:#fff;outline:none}.is-sheet>.go-window{max-height:calc(100% - 40px - var(--edge-top,0px));padding:0 20px calc(16px + var(--sheet-bottom,0px));border-radius:20px 20px 0 0;animation:go-up .2s ease}.is-dialog>.go-window{max-width:380px;padding:24px 20px 16px;border-radius:20px;box-shadow:0 12px 40px rgba(0,0,0,.3)}',
@@ -900,7 +901,7 @@
     '.go-intro-row{display:flex;gap:14px;margin-bottom:18px}.go-intro-row b{font-weight:700}.go-intro-row p{margin-top:2px;color:#4b5563;font-size:14px;line-height:1.45}',
     '.go-stack{display:flex;flex-direction:column;gap:6px;margin-top:22px}.go-text+.go-stack{margin-top:0}.go-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}',
     '.go-hint{margin:2px 0;text-align:center;color:#6b7280;font-size:13px}',
-    '.go-btn{height:50px;padding:0 16px;border:0;border-radius:12px;white-space:nowrap}.go-screen .go-btn,.go-layer .go-btn{font-size:15.5px;font-weight:700}.go-btn:disabled{opacity:.55}.go-screen .go-btn.is-fill,.go-layer .go-btn.is-fill{background:#1428a0;color:#fff}.go-layer .go-btn.is-line{border:1.5px solid #1428a0;background:#fff;color:#1428a0}.go-btn.is-soft{background:#f2f4f7}.go-layer .go-btn.is-text{height:44px;background:none;color:#4b5563}',
+    '.go-btn{height:50px;padding:0 16px;border:0;border-radius:12px;white-space:nowrap}.go-layer .go-btn{font-size:15.5px;font-weight:700}.go-btn:disabled{opacity:.55}.go-layer .go-btn.is-fill{background:#1428a0;color:#fff}.go-layer .go-btn.is-line{border:1.5px solid #1428a0;background:#fff;color:#1428a0}.go-btn.is-soft{background:#f2f4f7}.go-layer .go-btn.is-text{height:44px;background:none;color:#4b5563}',
     '.go-layer .go-btn.is-small{flex:0 0 auto;height:44px;padding:0 14px;border:1px solid #c9ced6;border-radius:10px;background:#fff;font-size:14px;font-weight:600}',
     '.go-title{display:flex;align-items:center;justify-content:space-between}.go-x{display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin-right:-10px;padding:0;border:0;background:none}.go-layer .go-x{color:#4b5563}',
     '.go-set{display:flex;align-items:center;gap:12px;min-height:66px;padding:8px 0;border-bottom:1px solid #eef0f3}.go-set:last-child{border-bottom:0}.go-set.is-open{border-bottom:0}.go-set>svg{color:#4b5563}.go-set-text{flex:1;min-width:0}.go-set-text b{display:block;font-size:15.5px;font-weight:600}.go-set-text span{display:block;margin-top:1px;color:#6b7280;font-size:13px}',
@@ -908,7 +909,6 @@
     '.go-volume{display:flex;align-items:center;gap:12px;height:50px;margin-top:-6px;padding-left:34px;border-bottom:1px solid #eef0f3;color:#4b5563;font-size:13.5px;white-space:nowrap}.go-volume input{flex:1;min-width:0;height:44px;margin:0;accent-color:#1428a0}.go-volume.is-off{opacity:.45}',
     '.go-picks{margin-top:4px}.go-pick{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:50px;padding:8px 12px;border:0;border-bottom:1px solid #f0f2f5;background:#fff;text-align:left}.go-pick em{flex:0 0 auto;color:#4b5563;font-style:normal;font-variant-numeric:tabular-nums}.go-pick.is-on{border-radius:10px;background:#eff1fd}.go-layer .go-pick.is-on{color:#1428a0;font-weight:800}',
     '.go-done{display:flex;gap:14px;align-items:center;padding:12px 2px 0}.go-done h1{font-size:21px}.go-done p{margin-top:2px;color:#4b5563;font-size:14.5px}.go-done-mark{display:flex;align-items:center;justify-content:center;flex:0 0 auto;width:46px;height:46px;border-radius:50%;background:#15803d;color:#fff}.go-done-mark.is-other{background:#6b7280}',
-    '.go-screen .go-done,.go-screen .go-done-walk,.go-screen .go-head>.go-stack{margin-left:20px;margin-right:20px}.go-screen .go-done h1{font-weight:800}.go-screen .go-head>.go-stack{padding-bottom:16px}',
     '.go-done-walk{display:flex;gap:12px;align-items:center;margin-top:24px;padding:16px;border-radius:14px;background:#f2f4f7}.go-done-walk b{display:block;font-size:16px;font-weight:700}.go-done-walk span{display:block;margin-top:1px;color:#4b5563;font-size:14px}',
     '.go-alarm{position:fixed;inset:0;z-index:5400;display:flex;flex-direction:column;overflow-y:auto;padding:max(6vh,24px) 24px calc(28px + var(--sheet-bottom,0px));border-top:var(--edge-top,0px) solid #fff;background:#1428a0;color:#fff}',
     '.go-alarm-bell{display:flex;align-items:center;justify-content:center;flex:0 0 auto;width:76px;height:76px;border-radius:50%;background:#fff;color:#1428a0;animation:go-ring 1.2s ease-in-out infinite}@keyframes go-ring{0%,60%,100%{transform:rotate(0)}10%,30%,50%{transform:rotate(-9deg)}20%,40%{transform:rotate(9deg)}}@media (prefers-reduced-motion:reduce){.go-alarm-bell{animation:none}}',
@@ -918,21 +918,29 @@
     '.go-float{position:fixed;left:12px;bottom:calc(var(--safe-bottom,0px) + 146px);z-index:15;display:flex;align-items:center;gap:10px;max-width:calc(100% - 90px);height:56px;padding:0 18px 0 7px;border:2px solid #1428a0;border-radius:28px;background:#fff;text-align:left;box-shadow:0 2px 10px rgba(15,23,42,.22)}',
     '.go-float>i{display:flex;align-items:center;justify-content:center;flex:0 0 auto;width:38px;height:38px;border-radius:50%;background:#1428a0;color:#fff}.go-float>i svg{width:20px;height:20px}.go-float>span{min-width:0;line-height:1.25}.go-float b{display:block;color:#1428a0;font-size:15px;font-weight:800;white-space:nowrap}.go-float em{display:block;overflow:hidden;color:#4b5563;font-size:12.5px;font-style:normal;text-overflow:ellipsis;white-space:nowrap}',
     'body.route-steps-list .go-float{bottom:calc(var(--sheet-bottom,0px) + 14px + var(--ad-reserved-height,0px));z-index:24}body.route-steps-map .go-float{display:none}',
+    'body.place-results-open .go-float{bottom:calc(var(--sheet-bottom,0px) + 14px + var(--ad-reserved-height,0px));z-index:24}body.place-results-open:has(>.main-content #placeSheetMapBtn:not([hidden])) .go-float{bottom:calc(var(--sheet-bottom,0px) + 70px + var(--ad-reserved-height,0px))}',
     // The list can be scrolled on until its last button is clear of it.
     'body.route-steps-list:has(>.go-float) .results-list-wrap::after{content:"";display:block;height:70px}',
     '.go-toast{position:fixed;left:16px;right:16px;z-index:5300;padding:13px 16px;border-radius:12px;background:#1f2937;color:#fff;font-size:14.5px;line-height:1.45;opacity:0;visibility:hidden;transition:opacity .2s ease,visibility 0s linear .2s}.go-toast.is-shown{opacity:1;visibility:visible;transition:opacity .2s ease}',
-    '.go-mark{position:relative;pointer-events:none}.go-mark i{display:flex;align-items:center;justify-content:center;width:12px;height:12px;border:3px solid #1428a0;border-radius:50%;background:#fff}.go-mark.is-last i{width:28px;height:28px;border:2.5px solid #fff;background:#dc2626;color:#fff;box-shadow:0 1px 5px rgba(0,0,0,.35)}.go-mark.is-first{height:0;width:38px}.go-mark.is-first img{position:absolute;left:0;bottom:0}',
-    '.go-mark span{position:absolute;left:50%;top:calc(100% + 3px);transform:translateX(-50%);color:#1428a0;font-size:13px;font-weight:800;letter-spacing:-0.03em;white-space:nowrap;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 4px #fff}.is-far .go-mark:not(.is-first,.is-last) span{display:none}',
-    '.go-pin,.go-arrows{pointer-events:none}.go-pin img{display:block}.go-arrows svg{display:block}',
-    '.go-me{position:relative;width:20px;height:20px;pointer-events:none}.go-me::before{content:"";position:absolute;inset:-16px;border-radius:50%;background:#1a73e8;opacity:.2}.go-me i{position:absolute;inset:0;border:3px solid #fff;border-radius:50%;background:#1a73e8;box-shadow:0 1px 5px rgba(0,0,0,.4)}.go-me.is-lost::before,.go-me.is-lost i{background:#6b7280}'
   ].join('\n');
   document.head.appendChild(style);
 
   window.__sgGetoff = {
     press: press,
-    // What is on, for the buttons of the page: { id, reserved } or null.
-    current: function () { return state.on ? { id: state.trip.id, reserved: !!state.reserved, date: day(state.trip.dep), depText: state.trip.depText, remind: day(state.trip.dep) + ' ' + spoken(state.trip.dep - REMIND_SEC) } : null; },
-    depth: function () { return (alarmEl ? 1 : 0) + (layer ? 1 : 0) + (screen ? 1 : 0); }
+    // The page has drawn this card (or, without one, the bar under the trip) anew.
+    draw: function (card) {
+      var on = current();
+      if (on && (!card || card.getAttribute('data-route-id') === on.route)) renderPage(where());
+    },
+    // The button for the phone's place on the map: from there on the map follows again. false: the page does it itself.
+    locate: function () {
+      var spot = where();
+      if (!spot || !spot.trip || !state.on || !place()) return false;
+      host.follow(place(), LEVELS[state.phase] || 3, true, 0);
+      return true;
+    },
+    current: current,
+    depth: function () { return (alarmEl ? 1 : 0) + (layer ? 1 : 0); }
   };
   window.ShuttleGoNativeGetoff = { onState: receive };
   if (host.first) receive(host.first);
