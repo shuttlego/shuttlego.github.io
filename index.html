@@ -10695,6 +10695,10 @@
       .route-trip-point-main { min-width: 0; font-size: 15.5px; font-weight: 700; color: #111827; line-height: 1.35; overflow-wrap: anywhere; }
       .route-trip-point-role { font-weight: 600; color: #4b5563; white-space: nowrap; }
       .route-trip-point-time { font-size: 14px; color: #4b5563; font-variant-numeric: tabular-nums; }
+      /* Where a shuttle is left: its reports (.route-stop-eta.is-clickable), under a finger's width of it. */
+      .route-step-time.is-clickable, .route-trip-point-time.is-clickable { position: relative; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+      .route-step-time.is-clickable::after, .route-trip-point-time.is-clickable::after { content: ''; position: absolute; inset: -10px -14px -8px; }
+      .route-step-time.is-clickable:focus-visible, .route-trip-point-time.is-clickable:focus-visible { outline: 2px solid #1428a0; outline-offset: 3px; }
       .route-trip-leg { min-height: 34px; }
       .route-trip-line { position: absolute; top: -2px; bottom: -2px; left: 50%; width: 4px; margin-left: -2px; border-radius: 2px; background: #cbd5e1; }
       .route-trip-leg.is-walk .route-trip-line { width: 4px; background: repeating-linear-gradient(#cbd5e1 0 4px, transparent 4px 8px); }
@@ -26815,6 +26819,8 @@
         });
         if (typeof overlay.setZIndex === 'function') overlay.setZIndex(currentLocationZIndex());
         overlay.setMap(map);
+        // The map SDK puts it in a box of its own that takes the taps meant for what lies under it: a saved place at home.
+        if (el.parentNode) el.parentNode.style.pointerEvents = 'none';
         currentLocationOverlay = {
           lat: numericLat,
           lng: numericLng,
@@ -27074,6 +27080,8 @@
               bubbleClosedByOutsideAt = 0;
               return;
             }
+            var nearFav = placeFavNear(projected);
+            if (nearFav) { openPlaceFav(nearFav); return; }
             showBubbleAtPosition(lat, lng);
           }, 0);
         });
@@ -27103,6 +27111,7 @@
         var dx = t.clientX - mapTouchStart.x;
         var dy = t.clientY - mapTouchStart.y;
         var dist = Math.sqrt(dx * dx + dy * dy);
+        var from = mapTouchStart;
         mapTouchStart = null;
         if (duration > 300 || dist > 15) return;
         var touchTarget = document.elementFromPoint(t.clientX, t.clientY);
@@ -27184,6 +27193,8 @@
             setMapDimmed(false);
             return;
           }
+          var nearFav = placeFavNear({ x: x, y: y }, { x: from.x - rect.left, y: from.y - rect.top });
+          if (nearFav) { openPlaceFav(nearFav); return; }
           showBubbleAtPosition(latLng.getLat(), latLng.getLng());
         }
       }
@@ -32156,6 +32167,21 @@
           entry.el.classList.toggle('nameless', hidden);
           if (!hidden) taken.push(box);
         });
+      }
+      // The star meant by a tap that hit nothing else: the nearest whose middle is within 24px of it (a star is drawn 32px
+      // wide), or the one the finger came down on. Places are in the map's box; from: where the finger came down.
+      function placeFavNear(at, from) {
+        var projection = map && placeFav && placeFav.overlays.length ? map.getProjection() : null, best = null, least = Infinity;
+        if (!projection || typeof projection.containerPointFromCoords !== 'function') return null;
+        placeFav.overlays.forEach(function(entry) {
+          if (entry.el.classList.contains('covered')) return;
+          var point = projection.containerPointFromCoords(entry.overlay.getPosition());
+          [[at, 24], [from, 16]].forEach(function(one) {
+            var far = one[0] ? Math.sqrt(Math.pow(one[0].x - point.x, 2) + Math.pow(one[0].y - point.y, 2)) : Infinity;
+            if (far <= one[1] && far < least) { least = far; best = entry.fav; }
+          });
+        });
+        return best;
       }
       function schedulePlaceFavLayout() {   // the search's pins came or went
         if (!placeFav || !placeFav.overlays.length || placeFav.layoutRaf) return;
@@ -50137,9 +50163,10 @@
           var kind = kinds[index] || '', left = kinds[index - 1] || '', next = connectors[index] || null;
           var onRide = kind && kind !== 'walk', offRide = left && left !== 'walk';
           var more = kinds.slice(index).some(function(one) { return one !== 'walk'; });
-          if (index === choiceAt) rows.push({ kind: offRide ? 'stop' : 'start', left: left, point: point, connector: next, choice: true });
+          var alight = left === 'bus' ? (transfer ? shuttleAt - 1 : -1) : null;
+          if (index === choiceAt) rows.push({ kind: offRide ? 'stop' : 'start', left: left, alight: alight, point: point, connector: next, choice: true });
           // From one shuttle to the next: where it is left, how far it is and how long the wait.
-          else if (offRide && (!more || (left === 'bus' && !onRide))) rows.push({ kind: 'stop', left: left, point: point, connector: more ? next : null });
+          else if (offRide && (!more || (left === 'bus' && !onRide))) rows.push({ kind: 'stop', left: left, alight: alight, point: point, connector: more ? next : null });
           if (!onRide) return;
           var leg = kind === 'bus' ? null : (transfer ? between[betweenAt++] : rides[isDepart ? index : index - 1]) || null;
           if (kind === 'bus') rows.push({ kind: kind, point: point, connector: next, end: points[index + 1] || null, shuttle: transfer ? shuttleAt++ : -1 });
@@ -50603,6 +50630,7 @@
           var html = routeStepLegRunHtml(option, index, node.getAttribute('data-step-at'), card);
           if (node.innerHTML !== html) node.innerHTML = html;
         });
+        syncRouteAlightTimes(card, option);   // of the departure chosen now
       }
       // Once for whatever came together.
       function drawRouteStepRuns(option) {
@@ -50827,6 +50855,33 @@
       function routeTripNameHtml(own, shuttle, slot) {
         return pcSideOn() ? '<div class="route-step-line">' + slot + routeLineButtonHtml(own, shuttle) + '</div>' : slot;
       }
+      // ── The time a shuttle is left at ──
+      // It opens the reports behind it, as the times of the stops between do (buildRouteStopsHtml). shuttle: which one of
+      // a trip with a change, -1 on a direct route, none where a bus or a train is left. A departure that is only in the
+      // day's dispatch has no reports, and until the stop is known there is nothing to ask for: no line under it then.
+      function routeAlightAttr(shuttle) { return shuttle == null ? '' : ' data-alight="' + shuttle + '"'; }
+      function routeAlightReports(option, shuttle) {
+        var own = shuttle >= 0 ? routeTripLegOption(option, shuttle) : option;
+        if (!own) return null;
+        var shown = routeShownStops(own), stop = resolveRouteSummaryStops(shown.rows, own, !!currentIsDepart).alightStop;
+        return stop && stop.stop_id && shown.reportTime ? { option: own, time: shown.reportTime, stop: stop } : null;
+      }
+      function syncRouteAlightTimes(card, option) {
+        card.querySelectorAll('[data-alight]').forEach(function(node) {
+          var on = !!routeAlightReports(option, Number(node.getAttribute('data-alight')));
+          if (node.classList.contains('is-clickable') === on) return;
+          node.classList.toggle('is-clickable', on);
+          [['role', 'button'], ['tabindex', '0'], ['aria-haspopup', 'dialog'], ['title', '도착 시각 제보 보기']].forEach(function(one) {
+            if (on) node.setAttribute(one[0], one[1]); else node.removeAttribute(one[0]);
+          });
+        });
+      }
+      function openRouteAlightReports(option, node) {
+        var of = routeAlightReports(option, Number(node.getAttribute('data-alight')));
+        if (!of) return;
+        openEtaReportDetailModal(Number(of.option.route_id || 0), of.time, Number(of.stop.stop_id), String(of.stop.stop_name || ''),
+          of.option.route_uuid || of.option.resolved_route_uuid || '', String(of.stop.stop_uuid || ''), etaReportContext(of.option, of.time));
+      }
       var ROUTE_STEP_ROW_LABELS = { bus: '셔틀', 'transit-bus': '버스', subway: '지하철', stop: '하차', start: '출발' };
       function buildRouteStepBodyHtml(option, timeline, isDepart) {
         var transfer = isShuttleTransferOption(option), showTimes = !!(timeline && (timeline.has_eta || timeline.show_times));
@@ -50838,10 +50893,10 @@
         // boarded, how far it goes, and where the last of them is left. The walks, the shuttle's other departures and what
         // can be chosen come with the trip as the card opens.
         if (pcSideOn()) rows = rows.filter(function(row, index) { return row.kind !== 'start' && (row.kind !== 'stop' || index === rows.length - 1); }).map(function(row) {
-          return row.kind === 'stop' ? { kind: 'stop', left: row.left, point: row.point, name: row.name } : row;
+          return row.kind === 'stop' ? { kind: 'stop', left: row.left, alight: row.alight, point: row.point, name: row.name } : row;
         });
         return '<div class="route-step-body">' + rows.map(function(row, index) {
-          var time = showTimes ? routeStepTimeText(row.point && row.point.time) : '', side = time ? '<span class="route-step-time">' + escapeHtml(time) + '</span>' : '';
+          var time = showTimes ? routeStepTimeText(row.point && row.point.time) : '', side = time ? '<span class="route-step-time"' + routeAlightAttr(row.alight) + '>' + escapeHtml(time) + '</span>' : '';
           var name = row.name, line = '', extra = '';
           if (row.kind === 'subway' || row.left === 'subway') name = routeTripStationName(name);
           if (row.kind === 'bus') {
@@ -51142,7 +51197,7 @@
               : '<span class="route-step-icon ' + icon + '"' + (icon === 'subway' ? ' style="' + buildSubwayLineCssVariables(next.subway_route_name) + '"' : '') + ' aria-hidden="true"></span>') + '</span>' +
             '<div class="route-trip-point-main"><span class="route-trip-point-name" data-trip-spot-name role="button" tabindex="0">' + line + escapeHtml(station ? routeTripStationName(point && point.name) : shownTripPointName(String(point && point.name || ''), index, points.length - 1)) + '</span>' +
               (role ? ' <span class="route-trip-point-role">' + escapeHtml(role === '탑승' ? '승차' : role) + '</span>' : '') + '</div>' +
-            (time ? '<span class="route-trip-point-time">' + escapeHtml(time) + '</span>' : '') +
+            (time ? '<span class="route-trip-point-time"' + routeAlightAttr(legKind(connectors[index - 1]) === 'bus' ? (transfer ? shuttleAt - 1 : -1) : null) + '>' + escapeHtml(time) + '</span>' : '') +
           '</div>';
           // What belongs to the point: a ride's box to where it is boarded, a walk's text to the start.
           function putSpot(inside) {
@@ -51692,6 +51747,13 @@
           var badge = target.closest('.route-trip-route-slot .route-name');
           var line = target.closest('[data-step-line]'), run = target.closest('[data-step-run]'), time = target.closest('[data-line-time]');
           var inside = target.closest('.route-step-transit, .route-step-mode, .route-trip-mode-row, .step-run-list.is-open');
+          var alight = target.closest('[data-alight].is-clickable');
+          if (alight) {
+            e.preventDefault();
+            e.stopPropagation();
+            openRouteAlightReports(option, alight);
+            return;
+          }
           var spot = target.closest('[data-trip-spot]'), own = badge || target.closest('button, a, input, .is-clickable, [role="button"]:not([data-trip-spot-name])');
           if (spot && (!own || !spot.contains(own))) {
             e.preventDefault();
@@ -51745,6 +51807,11 @@
         });
         block.addEventListener('keydown', function(e) {
           var pressed = (e.key === 'Enter' || e.key === ' ') && e.target.closest;
+          if (pressed && e.target.closest('[data-alight].is-clickable')) {
+            e.preventDefault();
+            openRouteAlightReports(option, e.target.closest('[data-alight]'));
+            return;
+          }
           if (pressed && e.target.closest('[data-trip-spot-name]')) {
             e.preventDefault();
             openRouteTripSpot(option, isDepart, e.target.closest('[data-trip-spot]'));
