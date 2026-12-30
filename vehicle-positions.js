@@ -326,11 +326,11 @@
     // An app page may be asked by the server to fetch a route's positions; it posts the answer.
     function crowdAgent() { return global.__sgCrowdAgent || null; }
     function withCrowdSession(body) {
-      var agent = crowdAgent(), session = agent && agent.session ? agent.session() : '';
+      var agent = crowdAgent(), session = agent && agent.session ? agent.session(true) : '';
       if (session) body.crowd_session = session;
       return body;
     }
-    // The app's device check passed late: watches opened without it are renewed at their next poll,
+    // The app's device check passed after the page had asked without it: watches are renewed at their next poll,
     // so the server can ask this page for the position.
     if (global.addEventListener) global.addEventListener('sg:device-session', function() {
       entries.forEach(function(entry) { entry.renewAt = 0; });
