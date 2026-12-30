@@ -21446,6 +21446,14 @@
         return true;
       }
 
+      // No endpoint is selected and the search of one site has nothing to look for. A day on
+      // which the site has no endpoint of its own can still have the shuttles other sites run
+      // to it (linked_site_shuttles): the server is asked then, there is nothing to select.
+      function noEndpointToSearch(timeBasis) {
+        if (selectedEndpoints.size > 0 || isMultiSiteSearch(timeBasis)) return false;
+        return !((window.__SG_FLAGS || {}).linked_site_shuttles && endpointOptionsAll.length === 0);
+      }
+
       function areStringSetsEqual(a, b) {
         if (a === b) return true;
         if (!a || !b) return false;
@@ -47881,7 +47889,7 @@
 
       function loadMoreRoutes(btn) {
         if (!currentRouteOptions || !lastPlace) return Promise.resolve();
-        if (selectedEndpoints.size === 0 && !isMultiSiteSearch(currentRouteTimeBasisUsed)) {
+        if (noEndpointToSearch(currentRouteTimeBasisUsed)) {
           if (btn) {
             btn.textContent = '선택된 옵션 없음';
             btn.disabled = true;
@@ -48708,7 +48716,7 @@
         (routeFocus ? ensureEndpointOptionsLoaded(direction).catch(function() { return null; }) : ensureEndpointOptionsLoaded(direction))
           .then(function() {
             if (requestId !== routeRequestSerial) return null;
-            if (selectedEndpoints.size === 0 && !isMultiSiteSearch(timeBasis) && !routeFocus) {
+            if (!routeFocus && noEndpointToSearch(timeBasis)) {
               if (searchCoordinator) {
                 searchCoordinator.updateDirect({ status: 'complete', count: 0, hasMore: false });
                 if (searchCoordinator.transferEnabled) {
