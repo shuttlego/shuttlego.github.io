@@ -14582,6 +14582,11 @@
         clearTimeout(tap.timer);
         tap.timer = setTimeout(endTap, 0);   // after what the click itself does
       }, { capture: true, passive: true });
+      // These answer 401 when the app's own check of the phone has run out (30 minutes). The user is still signed in.
+      function isDeviceCheckUrl(url) {
+        var path = url.slice(API_BASE.length).split('?')[0];
+        return path.indexOf('/api/crowd/') === 0 || path === '/api/vehicle-positions/device-result';
+      }
       var nativeFetch = window.fetch.bind(window);
       window.fetch = function(input, init) {
         var nextInit = init ? Object.assign({}, init) : {};
@@ -14602,7 +14607,7 @@
         return nativeFetch(input, nextInit).then(function(response) {
           try {
             var url = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
-            if (response && response.status === 401 && url && url.indexOf(API_BASE + '/api/') === 0) {
+            if (response && response.status === 401 && url && url.indexOf(API_BASE + '/api/') === 0 && !isDeviceCheckUrl(url)) {
               if (adsController) adsController.setAuthReady(false);
               authState = { logged_in: false, user: null, preferences: {} };
               if (typeof resetPlaceHistoryState === 'function') resetPlaceHistoryState();
