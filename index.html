@@ -6440,6 +6440,8 @@
       box-shadow: 0 10px 24px rgba(15, 23, 42, 0.06);
       color: #475569;
     }
+    /* Over the places another map service found (switch place_search_backup). */
+    .place-source-note { flex-shrink: 0; padding: 8px 16px 10px; border-bottom: 1px solid #f0f0f0; font-size: 13px; color: #6b7280; }
     .result-card {
       flex-shrink: 0;
       padding: 12px 16px;
@@ -6824,12 +6826,34 @@
       flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
       font-size: 11px; font-weight: 700; background: hsl(var(--board-hue, 220) 70% 92%); color: hsl(var(--board-hue, 220) 45% 34%);
     }
+    img.board-av { object-fit: cover; }
+    .board-verified { flex: 0 0 auto; width: 15px; height: 15px; margin-left: -3px; cursor: default; }
+    .board-verified svg { display: block; width: 15px; height: 15px; }
     .board-edited { color: #9ca3af; }
     .board-post-title { margin: 0; font-size: 15.5px; line-height: 1.38; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
     .board-post-preview {
       margin: 0; font-size: 13.5px; color: #6b7280; line-height: 1.45; overflow-wrap: anywhere;
       display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
     }
+    /* Photos of an operator's post (switch board_photos). */
+    .board-post-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+    .board-thumb { flex: 0 0 auto; position: relative; width: 48px; height: 48px; border-radius: 8px; overflow: hidden; background: #eef0f3; }
+    .board-thumb img, .board-photo img, .board-pick img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .board-thumb span { position: absolute; right: 3px; bottom: 3px; padding: 0 5px; border-radius: 5px; background: rgba(17, 24, 39, .78); color: #fff; font-size: 11.5px; font-weight: 600; line-height: 18px; }
+    .board-photos { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .board-photo { min-width: 0; aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: #eef0f3; cursor: zoom-in; }
+    .board-photo:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+    .board-photo:focus-visible { outline: 2px solid rgba(20, 40, 160, .6); outline-offset: 2px; }
+    .board-photo-view { position: fixed; inset: 0; z-index: 4300; display: flex; align-items: center; justify-content: center; background: rgba(10, 13, 20, .94); cursor: zoom-out; }
+    .board-photo-view[hidden] { display: none; }
+    .board-photo-view img { max-width: 100%; max-height: 100%; }
+    .board-photo-view button { position: absolute; top: calc(var(--edge-top, 0px) + 8px); right: 10px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(17, 24, 39, .6); color: #fff; font: inherit; font-size: 28px; font-weight: 300; line-height: 1; cursor: pointer; }
+    .board-picks { display: flex; flex-wrap: wrap; gap: 8px; }
+    .board-pick { position: relative; width: 72px; height: 72px; }
+    .board-pick img { border-radius: 8px; background: #eef0f3; }
+    .board-pick.is-busy img { opacity: .4; }
+    .board-pick button { position: absolute; top: -8px; right: -8px; width: 26px; height: 26px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: #111827; color: #fff; font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
+    .board-field .board-pick-add { width: 72px; height: 72px; flex-direction: column; align-items: center; justify-content: center; border: 1px dashed #b9c2ee; border-radius: 8px; background: #f7f8ff; color: #1428A0; font-size: 12.5px; text-align: center; cursor: pointer; }
     .board-stats { display: flex; align-items: center; gap: 14px; font-size: 12.5px; color: #6b7280; font-variant-numeric: tabular-nums; }
     .board-stat, .board-like {
       display: inline-flex; align-items: center; gap: 5px; border: none; background: transparent; color: inherit;
@@ -10169,6 +10193,7 @@
       .results-panel.sheet-free .results-list { padding-top: 0; }
       .results-panel.sheet-free .place-distance { color: #111827; font-weight: 600; }
       .results-panel.sheet-free .place-distance:not(.alone)::after { content: '\00b7'; margin: 0 5px; color: #94a3b8; font-weight: 400; }
+      .results-panel.sheet-free .results-list.single-place .place-source-note,
       .results-panel.sheet-free .results-list.single-place .result-card:not(.selected) { display: none; }
       .results-panel.sheet-free .result-card:not(.selected):hover { background: none; }   /* a finger leaves :hover behind it */
       .results-panel.sheet-free .results-list.single-place .result-card.selected {
@@ -14516,6 +14541,7 @@
             <div class="board-form-error" id="boardComposeError" role="alert" hidden></div>
             <div class="board-field"><label for="boardTitleInput">제목 <span id="boardTitleCount">0 / 60</span></label><input type="text" id="boardTitleInput" maxlength="60" placeholder="제목을 입력해 주세요" autocomplete="off" /></div>
             <div class="board-field"><label for="boardBodyInput">본문 <span id="boardBodyCount">0 / 2,000</span></label><textarea id="boardBodyInput" maxlength="2000" placeholder="셔틀에 관한 이야기를 자유롭게 남겨 주세요."></textarea></div>
+            <div class="board-field" id="boardPhotoField" hidden><label for="boardPhotoInput">사진 <span id="boardPhotoCount">0 / 5</span></label><div class="board-picks" id="boardPicks"></div><input type="file" id="boardPhotoInput" accept="image/jpeg,image/png,image/webp" multiple hidden></div>
             <p class="board-form-hint" id="boardComposeHint"></p>
           </div>
         </div>
@@ -28789,6 +28815,109 @@
         board.timeTimer = setInterval(refreshBoardTimes, 60000);
       }
 
+      // Next to who wrote it, when the answer says the account was made with company mail (board_verified_badge_from).
+      var BOARD_ICON_VERIFIED = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="#1428A0"></circle><path d="M4.6 8.3l2.3 2.3 4.5-4.8" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
+
+      // ── Photos of an operator's post (switch board_photos) ──
+      var BOARD_PHOTOS_MAX = 5, BOARD_PHOTO_SIDE = 1600;    // board_store.PHOTOS_MAX, PHOTO_SIDE
+      function boardPhotoUrl(photo, size) { return API_BASE + '/api/board/photos/' + encodeURIComponent(photo.id) + '/' + size + '.webp'; }
+      function boardPhotosHtml(photos) {
+        if (!photos || !photos.length) return '';
+        return '<div class="board-photos">' + photos.map(function(photo, index) {
+          // One photo has the row for itself: its own shape, unless it is very tall.
+          var own = photos.length === 1 ? ' style="aspect-ratio:' + boardNum(photo.w) + '/' + Math.min(boardNum(photo.h), Math.round(photo.w * 1.25)) + '"' : '';
+          return '<button type="button" class="board-photo"' + own + ' data-board-photo="' + index + '" aria-label="사진 ' + (index + 1) + ' 크게 보기">' +
+            '<img src="' + escapeAttr(boardPhotoUrl(photo, 'large')) + '" loading="lazy" alt=""></button>';
+        }).join('') + '</div>';
+      }
+      function openBoardPhoto(index) {
+        var view = document.getElementById('boardPhotoView'), photo = ((board.detail && board.detail.post && board.detail.post.photos) || [])[index];
+        if (!photo) return;
+        if (!view) {
+          view = document.createElement('div');
+          view.id = 'boardPhotoView';
+          view.className = 'board-photo-view';
+          view.setAttribute('role', 'dialog');
+          view.setAttribute('aria-label', '사진');
+          view.innerHTML = '<img alt=""><button type="button" id="boardPhotoCloseBtn" aria-label="사진 닫기">×</button>';
+          view.addEventListener('click', closeBoardPhoto);
+          view.addEventListener('keydown', function(event) { if (event.key === 'Escape') closeBoardPhoto(); });
+          document.body.appendChild(view);
+        }
+        view.querySelector('img').src = boardPhotoUrl(photo, 'large');
+        view.hidden = false;
+        view.querySelector('button').focus({ preventScroll: true });
+      }
+      function closeBoardPhoto() {
+        var view = document.getElementById('boardPhotoView');
+        if (!view || view.hidden) return false;
+        view.hidden = true;
+        return true;
+      }
+      // The apps cannot pick a file (0.2.1 has no file chooser on Android): there the field is not shown,
+      // and an edit leaves the photos as they are.
+      function boardCanAddPhotos() {
+        return !!(boardFlags().board_photos && authState && authState.user && authState.user.board_name && !getAppContext().isAppWebView);
+      }
+      function renderBoardPicks() {
+        var picks = board.picks || [], root = boardEl('boardPicks');
+        if (!root) return;
+        boardEl('boardPhotoField').hidden = !boardCanAddPhotos();
+        boardEl('boardPhotoCount').textContent = picks.length + ' / ' + BOARD_PHOTOS_MAX;
+        root.innerHTML = picks.map(function(pick, index) {
+          return '<div class="board-pick' + (pick.id ? '' : ' is-busy') + '"><img src="' + escapeAttr(pick.url) + '" alt="사진 ' + (index + 1) + '">' +
+            '<button type="button" data-board-unpick="' + index + '" aria-label="사진 ' + (index + 1) + ' 빼기">×</button></div>';
+        }).join('') + (picks.length < BOARD_PHOTOS_MAX ? '<label class="board-pick-add" for="boardPhotoInput">+<br>사진 추가</label>' : '');
+        syncBoardComposeForm();
+      }
+      function setBoardPicks(picks) {
+        (board.picks || []).forEach(function(pick) { if (pick.local && picks.indexOf(pick) < 0) URL.revokeObjectURL(pick.url); });
+        board.picks = picks;
+        renderBoardPicks();
+      }
+      // Sent as large as the server keeps it: a phone's photo of 5–10MB leaves as a few hundred KB.
+      function shrinkBoardPhoto(file, url) {
+        return new Promise(function(resolve) {
+          var image = new Image();
+          image.onload = function() {
+            var scale = BOARD_PHOTO_SIDE / Math.max(image.naturalWidth, image.naturalHeight);
+            if (!(scale < 1)) { resolve(file); return; }
+            var canvas = document.createElement('canvas'), pen = canvas.getContext('2d');
+            canvas.width = Math.round(image.naturalWidth * scale);
+            canvas.height = Math.round(image.naturalHeight * scale);
+            pen.fillStyle = '#fff';
+            pen.fillRect(0, 0, canvas.width, canvas.height);
+            pen.imageSmoothingQuality = 'high';
+            pen.drawImage(image, 0, 0, canvas.width, canvas.height);
+            canvas.toBlob(function(blob) { resolve(blob || file); }, 'image/jpeg', 0.92);
+          };
+          image.onerror = function() { resolve(file); };
+          image.src = url;
+        });
+      }
+      function addBoardPhotos(files) {
+        var room = BOARD_PHOTOS_MAX - (board.picks || []).length;
+        var added = Array.prototype.slice.call(files || [], 0, Math.max(0, room)).map(function(file) {
+          return { id: '', url: URL.createObjectURL(file), local: true, file: file };
+        });
+        boardSetComposeError((files || []).length > room ? '사진은 ' + BOARD_PHOTOS_MAX + '장까지 올릴 수 있습니다.' : '');
+        setBoardPicks((board.picks || []).concat(added));
+        // One after another: the server opens each picture in memory.
+        added.reduce(function(before, pick) {
+          return before.then(function() {
+            if (board.picks.indexOf(pick) < 0) return null;
+            return shrinkBoardPhoto(pick.file, pick.url)
+              .then(function(blob) { return fetchJson(API_BASE + '/api/board/photos', { method: 'POST', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob }); })
+              .catch(function() { return { ok: false, data: { error: '사진을 올리지 못했습니다. 잠시 뒤 다시 시도해 주세요.' } }; })
+              .then(function(result) {
+                if (board.picks.indexOf(pick) < 0) return;
+                if (result.ok && result.data.photo) { pick.id = result.data.photo.id; renderBoardPicks(); return; }
+                setBoardPicks(board.picks.filter(function(one) { return one !== pick; }));
+                boardSetComposeError(boardFailureText(result));
+              });
+          });
+        }, Promise.resolve());
+      }
       function boardHue(text) {
         var value = String(text || ''), hue = 0;
         for (var i = 0; i < value.length; i++) hue = (hue * 31 + value.charCodeAt(i)) % 360;
@@ -28800,8 +28929,13 @@
         var first = name ? (Array.from ? Array.from(name)[0] : name.charAt(0)) : '';
         var html = '<div class="board-by">';
         if (name) {
-          html += '<span class="board-av" style="--board-hue:' + boardHue(a.id || name) + '">' + escapeHtml(first) + '</span>' +
+          html += (a.is_operator ? '<img class="board-av" src="/images/app_main_icon.png" alt="">' :
+            '<span class="board-av" style="--board-hue:' + boardHue(a.id || name) + '">' + escapeHtml(first) + '</span>') +
             '<b>' + escapeHtml(name) + '</b>';
+        }
+        if (a.verified) {
+          var verified = escapeAttr(a.verified + ' 메일 인증');
+          html += '<span class="board-verified" role="img" aria-label="' + verified + '" data-tip="' + verified + '">' + BOARD_ICON_VERIFIED + '</span>';
         }
         if (a.is_operator) html += '<span class="board-badge">운영자</span>';
         if (opts.postAuthor) html += '<span class="board-badge gray">글쓴이</span>';
@@ -28828,8 +28962,13 @@
         return '<article class="board-post" data-board-post="' + id + '" role="button" tabindex="0">' +
           boardByHtml(post.author, post.created_at, { edited: !!post.edited }) +
           '<h3 class="board-post-title">' + escapeHtml(post.title || '') + '</h3>' +
-          (post.preview ? '<p class="board-post-preview">' + escapeHtml(post.preview) + '</p>' : '') +
-          boardStatsHtml(post) + '</article>';
+          boardPreviewHtml(post) + boardStatsHtml(post) + '</article>';
+      }
+      function boardPreviewHtml(post) {
+        var text = post.preview ? '<p class="board-post-preview">' + escapeHtml(post.preview) + '</p>' : '', photos = post.photos || [];
+        if (!photos.length) return text;
+        return '<div class="board-post-row">' + (text || '<span></span>') + '<div class="board-thumb"><img src="' + escapeAttr(boardPhotoUrl(photos[0], 'small')) +
+          '" loading="lazy" alt="">' + (photos.length > 1 ? '<span aria-label="사진 ' + photos.length + '장">' + photos.length + '</span>' : '') + '</div></div>';
       }
       function renderBoardList() {
         var list = boardEl('boardList'), foot = boardEl('boardListFoot');
@@ -29299,7 +29438,7 @@
         var post = board.detail.post || {}, comments = board.detail.comments || [];
         var html = '<article class="board-detail-post">' + boardByHtml(post.author, post.created_at, { edited: !!post.edited }) +
           '<h3 class="board-detail-title">' + escapeHtml(post.title || '') + '</h3>' +
-          '<div class="board-detail-body">' + boardBodyHtml(post.body) + '</div>' + boardStatsHtml(post) + '</article>' +
+          '<div class="board-detail-body">' + boardBodyHtml(post.body) + '</div>' + boardPhotosHtml(post.photos) + boardStatsHtml(post) + '</article>' +
           '<div class="board-comments-head">댓글 ' + boardNum(post.comment_count) + '</div>';
         if (!comments.length) html += '<div class="board-empty small">' + (boardWriteOn() ? '첫 댓글을 남겨 보세요.' : '아직 댓글이 없습니다.') + '</div>';
         comments.forEach(function(comment) {
@@ -29317,6 +29456,7 @@
         ['title', 'preview', 'edited', 'like_count', 'comment_count', 'view_count', 'liked_by_me'].forEach(function(key) {
           if (post[key] !== undefined) item[key] = post[key];
         });
+        item.photos = post.photos;
         renderBoardList();
       }
       // By number, or by address (``options.code`` with an optional comment code ``options.c``).
@@ -29493,7 +29633,8 @@
         if (!title || !body || !submit) return;
         if (titleCount) titleCount.textContent = title.value.length + ' / 60';
         if (bodyCount) bodyCount.textContent = body.value.length.toLocaleString('en-US') + ' / 2,000';
-        submit.disabled = board.busy || title.value.trim().length < 2 || !body.value.trim();
+        submit.disabled = board.busy || title.value.trim().length < 2 || !body.value.trim() ||
+          (board.picks || []).some(function(pick) { return !pick.id; });
       }
       function openBoardCompose(editPost) {
         if (!boardRequireLogin({ type: 'write', id: 0 })) return;
@@ -29516,7 +29657,7 @@
             (nickname ? ' 작성자는 닉네임 \'' + nickname + '\'(으)로 표시됩니다.' : '');
         }
         boardSetComposeError('');
-        syncBoardComposeForm();
+        setBoardPicks(((editPost && editPost.photos) || []).map(function(photo) { return { id: photo.id, url: boardPhotoUrl(photo, 'small') }; }));
         showBoardView('compose');
         if (!isPhone()) title.focus();
       }
@@ -29524,6 +29665,7 @@
         var compose = boardEl('boardComposeView');
         if (compose) compose.hidden = true;
         board.editId = 0;
+        setBoardPicks([]);
       }
       function submitBoardCompose() {
         var title = boardEl('boardTitleInput'), body = boardEl('boardBodyInput');
@@ -29531,6 +29673,7 @@
         var rawTitle = String(title.value || ''), rawBody = String(body.value || '');
         var payload = { title: rawTitle.trim(), body: rawBody.trim() };
         if (payload.title.length < 2 || !payload.body) return;
+        if (boardCanAddPhotos()) payload.photos = board.picks.map(function(pick) { return pick.id; });
         var editId = board.editId;
         board.busy = true;
         boardSetComposeError('');
@@ -29549,6 +29692,7 @@
             var post = result.data.post || {};
             if (editId) {
               if (board.detail && board.detail.post && boardNum(board.detail.post.id) === editId) {
+                delete board.detail.post.photos;      // a post without photos does not speak of them
                 Object.keys(post).forEach(function(key) { board.detail.post[key] = post[key]; });
                 boardMergeLinks(result.data.links);
                 renderBoardDetail();
@@ -29715,6 +29859,12 @@
           if ((el = target.closest('[data-board-like]'))) { boardToggleLike(el); return; }
           if ((el = target.closest('[data-board-more]'))) { openBoardMore('comment', boardNum(el.getAttribute('data-board-id'))); return; }
           if ((el = target.closest('[data-board-reply]'))) { setBoardReplyTarget(el.getAttribute('data-board-reply')); return; }
+          if ((el = target.closest('[data-board-photo]'))) { openBoardPhoto(Number(el.getAttribute('data-board-photo'))); return; }
+          if ((el = target.closest('[data-board-unpick]'))) {
+            var gone = board.picks[Number(el.getAttribute('data-board-unpick'))];
+            setBoardPicks(board.picks.filter(function(pick) { return pick !== gone; }));
+            return;
+          }
           if (target.closest('[data-board-retry]')) { loadBoardList(board.posts.length === 0 || !board.nextCursor); return; }
           if (target.closest('#boardCloseBtn, [data-board-close]')) { closeBoard({ remember: true }); return; }
           if (target.closest('#boardWriteBtn, #boardFabWrite')) { openBoardCompose(null); return; }
@@ -29742,6 +29892,13 @@
           if (id === 'boardCommentInput') syncBoardCommentForm();
           if (id === 'boardTitleInput' || id === 'boardBodyInput') { syncBoardComposeForm(); boardSaveDraftSoon(); }
         });
+        var boardPhotoInput = boardEl('boardPhotoInput');
+        if (boardPhotoInput) {
+          boardPhotoInput.addEventListener('change', function() {
+            addBoardPhotos(boardPhotoInput.files);
+            boardPhotoInput.value = '';      // the same file can be picked again
+          });
+        }
         var boardCommentFormEl = boardEl('boardCommentForm');
         if (boardCommentFormEl) {
           boardCommentFormEl.addEventListener('submit', function(event) {
@@ -30569,6 +30726,7 @@
         if (windowShown(timePickerModal)) { closeTimePickerModal(); return true; }
         if (windowShown(sitePickerModal)) { closeSitePickerModal(); return true; }
         if (windowShown(endpointPickerModal)) { closeEndpointPickerModal(); return true; }
+        if (closeBoardPhoto()) return true;
         if (!boardEl('boardSheetBackdrop').hidden) { closeBoardSheet(); return true; }
         if (pcPage() !== 'home') return false;
         if (mobileSearchScreen.open) { closeMobileSearchScreen(); return true; }
@@ -36087,7 +36245,7 @@
         syncRenderedRouteCardsForOption(option, placeName, isDepart);
       }
 
-      function renderResults(list) {
+      function renderResults(list, note) {
         showPlaceResultsView();
         resultsPanelState = 'places';
         setResultsBackButtonVisible(true);
@@ -36095,6 +36253,7 @@
         resultsPlaceholder.style.display = 'none';
         resultsList.style.display = 'flex';
         resultsList.innerHTML = '';
+        if (note) resultsList.innerHTML = '<div class="place-source-note">' + escapeHtml(note) + '</div>';
         // The phone's place results show the distance from the user before each address.
         var withDistance = (placeSheet.keyword || pcSideOn()) && mobilePlaceResultsOn(), withFav = placeFavOn();
         list.forEach(function(place, i) {
@@ -48985,7 +49144,7 @@
               addMarker(lat, lng, i);
             });
             fitBounds();
-            renderResults(places);
+            renderResults(places, data.documents[0].source === 'tmap' ? 'TMAP에서 찾은 장소입니다.' : '');
           })
           .catch(function() {
             if (requestId !== placeSearchRequestSerial) return;
@@ -55721,7 +55880,7 @@
         var LAYERS = [
           ['searchScreenBackBtn'],
           ['notifSettingsBackBtn'], ['notifCloseBtn'],
-          [null, 'boardSheetBackdrop'], ['boardComposeBackBtn'], ['boardDetailBackBtn'], ['boardCloseBtn'],
+          ['boardPhotoCloseBtn'], [null, 'boardSheetBackdrop'], ['boardComposeBackBtn'], ['boardDetailBackBtn'], ['boardCloseBtn'],
           ['issueMenuBackBtn'], ['noticeMenuBackBtn'], ['settingsMenuBackBtn'], ['reportMenuBackBtn'],
           ['issueDetailBackBtn'], ['noticeDetailBackBtn'],
           ['arrivalReportConfirmCloseBtn', 'arrivalReportConfirmBackdrop'],
