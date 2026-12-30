@@ -15148,6 +15148,9 @@
       var routeDispatchSeen = new Map();   // see recallRouteDispatch
       var routeTimeSummaryPrefetchTimers = [];
       var routeTimeSummaryPrefetchGeneration = 0;
+      // Set by a 429: the search it belongs to and when its cards may be asked for again.
+      var routeTimeSummaryPause = { serial: -1, until: 0 };
+      var routeTimeSummaryFailedUntil = new Map();
       var routeCardRenderTokenSeq = 0;
       var currentRouteOptionsRenderSignature = '';
       var walkOtpTimeoutBackoffStep = 0;
@@ -15250,6 +15253,8 @@
       var ROUTE_TIME_SUMMARY_CACHE_LIMIT = 512;
       var ROUTE_TIME_SUMMARY_PREFETCH_CONCURRENCY = 3;
       var ROUTE_TIME_SUMMARY_PREFETCH_DELAY_MS = 180;
+      // How long a card whose times could not be read is left alone by redraws of the list.
+      var ROUTE_TIME_SUMMARY_FAILED_HOLD_MS = 30000;
       var ROUTE_ARROW_REFRESH_DEBOUNCE_MS = 120;
       var routeArrowRefreshTimer = null;
       var currentLocationOverlayRefreshRaf = 0;
@@ -33201,6 +33206,15 @@
         });
       }
 
+      // Keeps what the server said about when to ask again (retry_after_seconds of a 429).
+      function buildLookupError(result, fallbackMessage) {
+        var data = result && result.data || {};
+        var error = new Error(data.error || fallbackMessage);
+        error.status = Number(result && result.status) || 0;
+        error.retryAfterSeconds = Number(data.retry_after_seconds) || 0;
+        return error;
+      }
+
       function fetchRouteVariantDetailData(routeId, departureTime, variantId, timingOnly) {
         if (timingOnly) abortObsoleteRouteTimingRequests();
         var timeText = String(departureTime || '').trim() || getDepartureTimeStr();
@@ -33237,7 +33251,7 @@
         var pending = fetchJson(detailUrl, { signal: abort.signal })
           .then(function(result) {
             if (!result.ok) {
-              throw new Error(result.data && result.data.error || '노선 상세를 불러오지 못했습니다.');
+              throw buildLookupError(result, '노선 상세를 불러오지 못했습니다.');
             }
             // v0.9.6 (P1-G): time until the route detail data is in hand (not a cache hit).
             try {
@@ -35754,6 +35768,7 @@
             })();
         var summarySelection = routeDepartureSelections.get(option);
         var summaryRequest = routeRequestSerial, summarySite = selectedSiteId, summaryDay = selectedDayType, summaryDate = getTodayKstDateText();
+        var summaryKey = buildRouteTimeSummaryCacheKey(option, departureTime, placeName, isDepart);
         // No walk leg to look up when the place is the stop itself (#97).
         var walkPromise = isRouteZeroWalkOption(option, isDepart)
           ? Promise.resolve(null)
@@ -35813,8 +35828,9 @@
             if (detail && detail.timing_only && stillActive) hydrateRouteTimeSummaryExtras(option, placeName, isDepart, departureTime);
             return summary;
           })
-          .catch(function() {
+          .catch(function(error) {
             if ((getRouteTimeSummaryEntry(option, departureTime) || {}).promise === pending) clearRouteTimeSummaryEntry(option, departureTime);
+            if (summaryRequest === routeRequestSerial) holdRouteTimeSummaryLookups(summaryKey, error);
             syncRenderedRouteCardsForOption(option, placeName, isDepart);
             return null;
           });
@@ -35825,6 +35841,39 @@
         });
         if (card) syncRouteCardTimeSummary(card, option, placeName, isDepart);
         return pending;
+      }
+
+      // Every redraw of the list ("더 보기", a sort) starts the queue below over all cards, and a card
+      // without times is asked for again. One refusal used to grow into hundreds of requests this way,
+      // and past the server's next limit into a ban of everything the visitor asks for. So:
+      // - 429: the queue of this search stops for the time the server names, then goes on by itself.
+      // - any other failure: redraws leave that one card alone for a while.
+      // A card the person opens is still asked for at once (ensureRouteTimeSummary itself never waits).
+      function holdRouteTimeSummaryLookups(summaryKey, error) {
+        var now = Date.now();
+        if (error && error.status === 429) {
+          var waitSeconds = Math.min(900, Math.max(5, Number(error.retryAfterSeconds) || 60));
+          var until = now + waitSeconds * 1000;
+          if (routeTimeSummaryPause.serial !== routeRequestSerial || routeTimeSummaryPause.until < until) {
+            routeTimeSummaryPause = { serial: routeRequestSerial, until: until };
+          }
+          return;
+        }
+        if (!summaryKey) return;
+        routeTimeSummaryFailedUntil.forEach(function(heldUntil, key) {
+          if (heldUntil <= now) routeTimeSummaryFailedUntil.delete(key);
+        });
+        routeTimeSummaryFailedUntil.set(summaryKey, now + ROUTE_TIME_SUMMARY_FAILED_HOLD_MS);
+      }
+
+      function getRouteTimeSummaryPauseMs() {
+        if (routeTimeSummaryPause.serial !== routeRequestSerial) return 0;
+        return Math.max(0, routeTimeSummaryPause.until - Date.now());
+      }
+
+      function isRouteTimeSummaryHeld(option, placeName, isDepart) {
+        var key = buildRouteTimeSummaryCacheKey(option, getOptionDisplayDepartureTime(option), placeName, isDepart);
+        return !!key && Number(routeTimeSummaryFailedUntil.get(key) || 0) > Date.now();
       }
 
       function scheduleRouteTimeSummaryPrefetch(options, placeName, isDepart) {
@@ -35840,17 +35889,31 @@
         }).sort(function(a,b) { return b.priority-a.priority || a.index-b.index; })
           .map(function(entry) { return entry.option; });
         var activeCount = 0;
+        var resumeTimer = 0;
+        function lookUp(option) {
+          activeCount += 1;
+          Promise.resolve(ensureRouteTimeSummary(option, placeName, isDepart, null))
+            .catch(function() { return null; })
+            .finally(function() {
+              activeCount -= 1;
+              // Refused: first in line when the pause is over.
+              if (getRouteTimeSummaryPauseMs() > 0 &&
+                  !getRouteTimeSummaryEntry(option, getOptionDisplayDepartureTime(option))) queue.unshift(option);
+              pumpQueue();
+            });
+        }
         function pumpQueue() {
           if (generation !== routeTimeSummaryPrefetchGeneration) return;
           while (activeCount < ROUTE_TIME_SUMMARY_PREFETCH_CONCURRENCY && queue.length > 0) {
+            var pauseMs = getRouteTimeSummaryPauseMs();
+            if (pauseMs > 0) {
+              if (resumeTimer) return;
+              resumeTimer = setTimeout(function() { resumeTimer = 0; pumpQueue(); }, pauseMs + 50);
+              routeTimeSummaryPrefetchTimers.push(resumeTimer);
+              return;
+            }
             var option = queue.shift();
-            activeCount += 1;
-            Promise.resolve(ensureRouteTimeSummary(option, placeName, isDepart, null))
-              .catch(function() { return null; })
-              .finally(function() {
-                activeCount -= 1;
-                pumpQueue();
-              });
+            if (!isRouteTimeSummaryHeld(option, placeName, isDepart)) lookUp(option);
           }
         }
         var timerId = setTimeout(pumpQueue, ROUTE_TIME_SUMMARY_PREFETCH_DELAY_MS);
@@ -35931,7 +35994,7 @@
         var pending = fetch(url)
           .then(function(r) {
             return r.json().catch(function() { return {}; }).then(function(data) {
-              return { ok: r.ok, data: data };
+              return { ok: r.ok, status: r.status, data: data };
             });
           })
           .then(function(result) {
@@ -35940,7 +36003,7 @@
               walkOtpEnabled = false;
             }
             if (!result.ok) {
-              throw new Error(data.error || 'walk_path_request_failed');
+              throw buildLookupError(result, 'walk_path_request_failed');
             }
             var normalized = normalizeWalkPathData({
               has_route: data.has_route === true,
