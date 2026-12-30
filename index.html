@@ -14958,6 +14958,7 @@
       var issueHasNextPage = false;
       var issueCurrentState = 'all';
       var issueCurrentView = 'list';
+      var issueListStale = false;   // opened straight on an issue: the list is asked for on the way back
       var noticeCurrentPage = 1;
       var noticeHasNextPage = false;
       var noticeCurrentView = 'list';
@@ -25649,6 +25650,7 @@
 
       function loadIssues(page, preserveFeedback) {
         if (!issueListEl) return;
+        issueListStale = false;
         var targetPage = page || 1;
         if (!preserveFeedback) setIssueFeedback('info', '이슈 목록을 불러오는 중입니다...');
         issueListEl.innerHTML = buildLoadingStateHtml('issue-empty', '불러오는 중...');
@@ -25861,7 +25863,17 @@
         });
       }
 
-      function openIssueDetail(issueId) {
+      // Brings a comment to the top of the window ('last': the newest). Only the window scrolls, never the page.
+      function issueShowComment(commentId) {
+        var scroller = issueModal && issueModal.querySelector('.issue-modal-body'), found = null;
+        if (!scroller || !commentId) return;
+        issueDetailContent.querySelectorAll('.issue-comment-item').forEach(function(item) {
+          if (commentId === 'last' || item.getAttribute('data-comment-id') === commentId) found = item;
+        });
+        if (found) scroller.scrollTop += found.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 12;
+      }
+
+      function openIssueDetail(issueId, commentId) {
         if (!issueDetailContent || !issueId) return;
         setIssueView('detail');
         issueDetailContent.innerHTML = buildLoadingStateHtml('issue-empty', '상세 정보를 불러오는 중...');
@@ -25894,6 +25906,8 @@
               'issueDetailCommentSubmit',
               'issueDetailCommentNickname'
             );
+            issueShowComment(commentId);
+            notifGuestSee([String(issue.id || issueId)]);
             bindIssueLikeButtons(issueDetailContent, setIssueFeedback);
             bindIssueDeleteButtons(
               issueDetailContent,
@@ -26058,6 +26072,7 @@
       function backToIssueList() {
         setIssueView('list');
         setIssueFeedback('', '');
+        if (issueListStale) loadIssues(1, true);
       }
 
       function backToNoticeList() {
@@ -26065,7 +26080,8 @@
         setNoticeFeedback('', '');
       }
 
-      function openIssueModal() {
+      // ``issueId`` given: opens on that issue (a notification), at ``commentId`` ('last': the newest one).
+      function openIssueModal(issueId, commentId) {
         if (!issueModalBackdrop || !issueModal) return;
         pcPageOpens('issue');
         closeNoticeModal();
@@ -26074,6 +26090,11 @@
         setIssueView('list');
         issueModalBackdrop.classList.add('show');
         issueModal.classList.add('show');
+        if (issueId) {
+          issueListStale = true;
+          openIssueDetail(issueId, commentId);
+          return;
+        }
         loadIssues(1, false);
       }
 
@@ -29791,7 +29812,8 @@
       var notifBackdrop = document.getElementById('notifBackdrop');
       var notif = {
         open: false, view: 'list', items: [], notices: [], nextCursor: null, loading: false, error: '', req: 0,
-        loggedIn: false, unread: 0, countKnown: false, lastCountAt: 0, prefs: null, prefsError: '', anchor: null
+        loggedIn: false, unread: 0, countKnown: false, lastCountAt: 0, prefs: null, prefsError: '', anchor: null,
+        guestNews: [], pendingIssue: null
       };
       var NOTIF_COUNT_MIN_GAP_MS = 5 * 60 * 1000;
       var NOTIF_ICON_RANK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8"></path><path d="M12 17v4"></path><path d="M7 4h10v5a5 5 0 0 1-10 0z"></path><path d="M17 5h3v2a3 3 0 0 1-3 3"></path><path d="M7 5H4v2a3 3 0 0 0 3 3"></path></svg>';
@@ -29800,7 +29822,8 @@
       var NOTIF_RANK_LABELS = [['all', '전체'], ['7d', '최근 7일'], ['30d', '최근 30일']];
       var NOTIF_PREF_ROWS = [
         ['comment', '댓글·답글', '내 글에 달린 댓글과 내 댓글에 달린 답글'],
-        ['like', '좋아요', '내 글과 댓글에 눌린 좋아요'],
+        ['issue', '이슈/건의', '내 건의에 달린 운영자 답변과 댓글'],
+        ['like', '좋아요', '내 글과 댓글에 눌린 좋아요', '내 글과 댓글, 건의에 눌린 좋아요'],
         ['rank', '제보 랭킹 순위', '도착 제보 랭킹 1–3위에 들거나 그 안에서 순위가 올랐을 때'],
         ['community_rank', '커뮤니티 랭킹 순위', '커뮤니티 랭킹 1–3위에 들거나 그 안에서 순위가 올랐을 때'],
         ['notice', '공지', '새 공지를 알림함에도 보여 줍니다. 꺼도 메뉴의 공지에서 볼 수 있습니다.']
@@ -29813,22 +29836,46 @@
           (mobileNoticeOpenBtn && mobileNoticeOpenBtn.classList.contains('has-unread-notice')));
       }
       function syncNotifBell() {
-        var on = notifOn();
+        var on = notifOn(), unread = notif.unread > 0 || notifGuestUnread();
         [noticeOpenBtn, mobileNoticeOpenBtn].forEach(function(btn) {
           if (!btn) return;
           btn.classList.toggle('is-bell', on);
-          btn.classList.toggle('has-unread-notif', on && notif.unread > 0);
+          btn.classList.toggle('has-unread-notif', on && unread);
           btn.title = on ? '알림' : '공지';
           btn.setAttribute('aria-label', btn.title);
         });
         // The route screen's header has the menu button only, so the dot sits there and in the menu.
-        var anyDot = on && (notif.unread > 0 || notifNoticeUnread());
+        var anyDot = on && (unread || notifNoticeUnread());
         if (routeProfileMenuTrigger) routeProfileMenuTrigger.classList.toggle('has-notif-dot', anyDot);
         var menuNotif = notifEl('accountMenuNotifBtn'), menuNotice = notifEl('accountMenuNoticeBtn'), menuDot = notifEl('accountMenuNotifDot');
         if (menuNotif) menuNotif.hidden = !on;
         if (menuNotice) menuNotice.hidden = !on;
         if (menuDot) menuDot.hidden = !anyDot;
         if (!on && notif.open) closeNotifPanel();
+      }
+      // Comments on the issues of a visitor who is not logged in (switch: issue_notifications). The first-screen
+      // bundle says when the last one came; this browser remembers up to which one it was shown.
+      var NOTIF_GUEST_SEEN_KEY = 'sg_issue_seen';
+      function notifGuestSeen() {
+        try { return JSON.parse(localStorage.getItem(NOTIF_GUEST_SEEN_KEY) || '{}') || {}; } catch (e) { return {}; }
+      }
+      function notifGuestNew(item, seen) { return !item.shown && String(item.at || '') > String(seen[item.id] || ''); }
+      function notifGuestUnread() {
+        if (!notif.guestNews.length || boardIsLoggedIn()) return false;
+        var seen = notifGuestSeen();
+        return notif.guestNews.some(function(item) { return notifGuestNew(item, seen); });
+      }
+      // These issues were just shown. A browser that keeps nothing still forgets the dot until the next load.
+      function notifGuestSee(issueIds) {
+        var seen = notifGuestSeen(), changed = false;
+        notif.guestNews.forEach(function(item) {
+          if (issueIds.indexOf(String(item.id)) < 0 || !notifGuestNew(item, seen)) return;
+          item.shown = changed = true;
+          seen[item.id] = String(item.at);
+        });
+        if (!changed) return;
+        try { localStorage.setItem(NOTIF_GUEST_SEEN_KEY, JSON.stringify(seen)); } catch (e) {}
+        syncNotifBell();
       }
       function setNotifUnread(count) {
         notif.unread = boardNum(count);
@@ -29846,6 +29893,7 @@
       }
       // A login in place (the apps) has no first-screen bundle of its own: the count is asked once.
       function notifAfterAuth() {
+        notifOpenPendingIssue();
         if (!boardIsLoggedIn()) {
           notif.unread = 0;
           notif.countKnown = false;
@@ -29914,7 +29962,11 @@
       // came) and unseen notices are acknowledged the way the notice window does it.
       function notifMarkSeen() {
         if (notifNoticeUnread() || noticeSpotlightState.unseenCount > 0) acknowledgeVisibleNotices();
-        if (!notif.loggedIn) return;
+        if (!notif.loggedIn) {
+          notifGuestSee(notif.guestNews.map(function(item) { return String(item.id); }));
+          syncNotifBell();
+          return;
+        }
         var hasNew = notif.items.some(function(item) { return !!item.new; });
         if (hasNew || notif.unread > 0) notifSeen({});
         setNotifUnread(0);
@@ -29932,6 +29984,7 @@
             if (!result.ok) throw new Error('notifications_failed');
             var data = result.data || {}, items = Array.isArray(data.items) ? data.items : [];
             notif.loggedIn = !!data.logged_in;
+            if (!notif.loggedIn) items = notifGuestLines(data.guest_items);
             notif.items = reset ? items : notif.items.concat(items);
             notif.nextCursor = data.next_cursor ? String(data.next_cursor) : null;
             if (data.notices && Array.isArray(data.notices.items)) notif.notices = data.notices.items;
@@ -29943,6 +29996,19 @@
             notif.loading = false;
             renderNotifList();
           });
+      }
+
+      // The lines of a visitor who is not logged in have no row on the server: numbered here, unread until shown.
+      function notifGuestLines(lines) {
+        var seen = notifGuestSeen();
+        lines = Array.isArray(lines) ? lines : [];
+        notif.guestNews = lines.map(function(line) { return { id: String(line.issue.id), at: String(line.at) }; });
+        return lines.map(function(line, index) {
+          line.id = index + 1;
+          line.new = notifGuestNew(notif.guestNews[index], seen);
+          line.read = !line.new;
+          return line;
+        });
       }
 
       function notifTime(value) {
@@ -29975,13 +30041,19 @@
       }
       // { ico, icon, text (HTML), sub (plain), gone }
       function notifLineParts(item) {
-        var kind = String(item.kind || ''), gone = item.post === null;
+        var kind = String(item.kind || ''), gone = item.post === null || item.issue === null;
         var title = String((item.post && item.post.title) || ''), snippet = String(item.snippet || '');
         var goneText = '삭제되었거나 볼 수 없는 글입니다.';
         if (kind === 'comment') return { ico: '', icon: BOARD_ICON_TALK, text: notifWhoHtml(item) + ' 내 글에 댓글을 남겼습니다.', sub: gone ? goneText : (snippet || title), gone: gone };
         if (kind === 'reply') return { ico: '', icon: BOARD_ICON_TALK, text: notifWhoHtml(item) + ' 내 댓글에 답글을 남겼습니다.', sub: gone ? goneText : (snippet || title), gone: gone };
         if (kind === 'post_like') return { ico: 'like', icon: BOARD_ICON_HEART, text: notifWhoHtml(item) + ' 내 글을 좋아합니다.', sub: gone ? goneText : title, gone: gone };
         if (kind === 'comment_like') return { ico: 'like', icon: BOARD_ICON_HEART, text: notifWhoHtml(item) + ' 내 댓글을 좋아합니다.', sub: gone ? goneText : (snippet || title), gone: gone };
+        if (kind.indexOf('issue_') === 0) {
+          var issueTitle = String((item.issue && item.issue.title) || ''), issueSub = gone ? goneText : (snippet || issueTitle);
+          if (kind === 'issue_answer') return { ico: '', icon: BOARD_ICON_TALK, text: '<b>운영자</b>가 내 건의에 답변했습니다.', sub: issueSub, gone: gone };
+          if (kind === 'issue_comment') return { ico: '', icon: BOARD_ICON_TALK, text: notifWhoHtml(item) + ' 내 건의에 댓글을 남겼습니다.', sub: issueSub, gone: gone };
+          if (kind === 'issue_like') return { ico: 'like', icon: BOARD_ICON_HEART, text: notifWhoHtml(item) + ' 내 건의를 좋아합니다.', sub: gone ? goneText : issueTitle, gone: gone };
+        }
         if (kind === 'rank') {
           var ranks = item.ranks || {}, parts = [];
           NOTIF_RANK_LABELS.forEach(function(pair) {
@@ -30052,7 +30124,7 @@
         if (!item) return;
         if (!item.read) {
           item.read = true;
-          notifSeen({ read_ids: [boardNum(item.id)] });
+          if (notif.loggedIn) notifSeen({ read_ids: [boardNum(item.id)] });
           renderNotifList();
         }
         var kind = String(item.kind || '');
@@ -30075,6 +30147,12 @@
           if (!boardEnabled()) return;
           closeNotifPanel();
           if (openBoard({ user: true })) openBoardRules(null);
+          return;
+        }
+        if (kind.indexOf('issue_') === 0) {
+          if (!item.issue) return;
+          closeNotifPanel();
+          openIssueModal(String(item.issue.id), String(item.issue_comment || ''));
           return;
         }
         if (!item.post || !boardEnabled()) return;     // the line already says the post is gone
@@ -30105,7 +30183,7 @@
         }
         var inbox = notif.prefs.inbox || {};
         root.innerHTML = NOTIF_PREF_ROWS.filter(notifRowShown).map(function(row) {
-          return '<label class="notif-pref"><span class="notif-pref-text"><b>' + escapeHtml(row[1]) + '</b><span>' + escapeHtml(row[2]) + '</span></span>' +
+          return '<label class="notif-pref"><span class="notif-pref-text"><b>' + escapeHtml(row[1]) + '</b><span>' + escapeHtml((notifIssueOn() && row[3]) || row[2]) + '</span></span>' +
             '<span class="notif-switch"><input type="checkbox" data-notif-pref="' + row[0] + '"' + (inbox[row[0]] !== false ? ' checked' : '') + ' /><i></i></span></label>';
         }).join('') + '<div class="notif-pref-note">끈 항목은 알림함에 쌓이지 않습니다. 이미 받은 알림은 그대로 남습니다.</div>' + notifPushSettingsHtml();
       }
@@ -30145,12 +30223,17 @@
       var NOTIF_PUSH_REG_KEY = 'sg_push_reg', NOTIF_PUSH_HINT_KEY = 'sg_push_hint';
       var NOTIF_PUSH_ROWS = [
         ['comment', '댓글·답글', '달리면 바로 알려 드립니다. 이어지는 댓글은 10분씩 모아 보냅니다.'],
+        ['issue', '이슈/건의', '내 건의에 답변이나 댓글이 달리면 바로 알려 드립니다.'],
         ['like', '좋아요', '1·10·50·100번째 좋아요에만 보냅니다.'],
         ['rank', '제보 랭킹 순위', '순위가 오른 날 한 번 보냅니다.'],
         ['community_rank', '커뮤니티 랭킹 순위', '순위가 오른 날 한 번 보냅니다.']
       ];
-      // Rows of the community ranking only while it is on.
-      function notifRowShown(row) { return row[0] !== 'community_rank' || !!boardFlags().community_rank; }
+      function notifIssueOn() { return notifOn() && !!boardFlags().issue_notifications; }
+      // Rows of the community ranking and of the issues only while they are on.
+      function notifRowShown(row) {
+        if (row[0] === 'issue') return notifIssueOn();
+        return row[0] !== 'community_rank' || !!boardFlags().community_rank;
+      }
       function notifPushBridge() { return hasNativeBridgeMethod('pushBridgeReady') ? getNativeBridge() : null; }
       function notifPushOn() { return notifOn() && !!boardFlags().notifications_push && !!notifPushBridge(); }
       function notifPushState() { return notifPushOn() && notifPush.state && notifPush.state.supported ? notifPush.state : null; }
@@ -30202,6 +30285,14 @@
         notifPushRegister();
         if (notif.open) { if (notif.view === 'settings') renderNotifSettings(); else renderNotifList(); }
       }
+      // An issue a tapped notification is about, once it is known who is logged in (the comment form differs).
+      function notifOpenPendingIssue() {
+        var target = notif.pendingIssue;
+        if (!target || !board.authKnown) return;
+        notif.pendingIssue = null;
+        if (notif.open) closeNotifPanel();
+        openIssueModal(target.id, target.comment);
+      }
       // A tapped notification or a board address handed over by the app.
       function notifPushOnOpen(detail) {
         if (typeof detail === 'string') { try { detail = JSON.parse(detail); } catch (e) { detail = null; } }
@@ -30210,10 +30301,14 @@
         (boot || Promise.resolve()).then(function() {
           if (kind !== 'link') refreshNotifCount(true);
           var cut = path.indexOf('?'), link = boardParseLink(cut < 0 ? path : path.slice(0, cut), cut < 0 ? '' : path.slice(cut));
+          var issue = path.match(/^\/\?issue=(iss_[0-9a-f]{24})$/);
           if (link) {
             if (notif.open) closeNotifPanel();
             board.pendingLink = link;
             boardOpenPendingLink();
+          } else if (issue) {
+            notif.pendingIssue = { id: issue[1], comment: kind === 'issue_like' ? '' : 'last' };
+            notifOpenPendingIssue();
           } else if (kind === 'rank') {
             if (notif.open) closeNotifPanel();
             openLeaderboardModal('all');
@@ -30316,6 +30411,7 @@
         if (window.__SG_BOOT && window.__SG_BOOT.promise) {
           window.__SG_BOOT.promise.then(function(data) {
             if (data && data.notifications) setNotifUnread(data.notifications.unread);
+            if (data && Array.isArray(data.issue_news)) notif.guestNews = data.issue_news;
             syncNotifBell();
             notifPushStart();
           });
