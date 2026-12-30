@@ -10451,9 +10451,11 @@
       .badge-tip[hidden] { display: none; }
       .badge-tip::after { content: ''; position: absolute; left: var(--tip-at, 50%); bottom: -4px; width: 10px; height: 10px; margin-left: -5px; border-radius: 2px; background: inherit; transform: rotate(45deg); }
       .badge-tip.is-under::after { top: -4px; bottom: auto; }
-      .step-run-detail { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 1px 7px; margin: 1px 0 3px; color: #4b5563; font-size: 12.5px; font-weight: 500; line-height: 1.45; font-variant-numeric: tabular-nums; }
-      .step-run-detail span + span::before { content: '·'; margin-right: 7px; }
+      .step-run-detail { grid-column: 1 / -1; display: flex; flex-wrap: wrap; row-gap: 1px; margin: 1px 0 3px -17px; clip-path: inset(0 0 0 17px); color: #4b5563; font-size: 12.5px; font-weight: 500; line-height: 1.45; font-variant-numeric: tabular-nums; }
+      .step-run-detail span::before { content: '·'; display: inline-block; width: 17px; text-align: center; }   /* a line's first dot is cut off */
+      .step-run-detail .is-line { flex: 0 0 100%; }
       .step-run-state { white-space: nowrap; }
+      .step-run-state .route-departure-pending-spinner { display: block; }
       .step-run-state.is-off { font-weight: 700; color: #d92d20; }
       .step-run-state.is-muted { color: #9ca3af; }
       .step-run-state.is-go { display: flex; align-items: center; gap: 4px; font-weight: 700; color: #1428a0; }
@@ -50350,11 +50352,13 @@
         if (state === 'not_assigned' && !run.gone) return { mark: '배차 전', tone: 'muted' };
         return ROUTE_STEP_NO_BUS.test(state) ? { mark: '배차 미확인', tone: 'muted' } : { mark: '', tone: '' };
       }
-      // Under the departure chosen: when the shuttle starts, if it is boarded further on, and the numbers of its buses.
+      // Under the departure chosen: when the shuttle starts, if it is boarded further on, and the numbers of its buses:
+      // of one bus on the same line, of more on lines of their own.
       function buildRouteStepRunDetailHtml(run) {
         var numbers = routeLineRunBuses({ info: run.info, buses: run.buses || [] }).filter(function(line) { return !line.off && line.owner[1]; }).map(function(line) { return line.owner[1]; });
-        var parts = (run.board !== '' && run.board !== run.time ? ['노선 출발 ' + run.time] : []).concat(numbers);
-        return parts.length ? '<span class="step-run-detail">' + parts.map(function(part) { return '<span>' + escapeHtml(part) + '</span>'; }).join('') + '</span>' : '';
+        var start = run.board !== '' && run.board !== run.time ? '<span' + (numbers.length > 1 ? ' class="is-line"' : '') + '>노선 출발 ' + escapeHtml(run.time) + '</span>' : '';
+        var html = start + numbers.map(function(number) { return '<span>' + escapeHtml(number) + '</span>'; }).join('');
+        return html ? '<span class="step-run-detail">' + html + '</span>' : '';
       }
       function buildRouteStepRunHtml(run) {
         var bus = routeStepRunBuses(run.info), mark = '', tone = '';
