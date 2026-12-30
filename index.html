@@ -6440,8 +6440,6 @@
       box-shadow: 0 10px 24px rgba(15, 23, 42, 0.06);
       color: #475569;
     }
-    /* Over the places another map service found (switch place_search_backup). */
-    .place-source-note { flex-shrink: 0; padding: 8px 16px 10px; border-bottom: 1px solid #f0f0f0; font-size: 13px; color: #6b7280; }
     .result-card {
       flex-shrink: 0;
       padding: 12px 16px;
@@ -10193,7 +10191,6 @@
       .results-panel.sheet-free .results-list { padding-top: 0; }
       .results-panel.sheet-free .place-distance { color: #111827; font-weight: 600; }
       .results-panel.sheet-free .place-distance:not(.alone)::after { content: '\00b7'; margin: 0 5px; color: #94a3b8; font-weight: 400; }
-      .results-panel.sheet-free .results-list.single-place .place-source-note,
       .results-panel.sheet-free .results-list.single-place .result-card:not(.selected) { display: none; }
       .results-panel.sheet-free .result-card:not(.selected):hover { background: none; }   /* a finger leaves :hover behind it */
       .results-panel.sheet-free .results-list.single-place .result-card.selected {
@@ -14558,7 +14555,7 @@
   <script defer fetchpriority="high" src="ads.js?v=6"></script>
   <template id="getoffScript" data-src="getoff.js?v=5"></template><!-- read when it is needed (loadGetoff) -->
   <script defer fetchpriority="high" src="gps-network.js?v=3"></script>
-  <script defer fetchpriority="high" src="vehicle-positions.js?v=40"></script>
+  <script defer fetchpriority="high" src="vehicle-positions.js?v=41"></script>
   <script>
     window.__initShuttleApp = function() {
       try { if (window.__sgTelemetry) window.__sgTelemetry.mark('boot_ready_ms'); } catch (e) {}
@@ -36403,7 +36400,7 @@
         syncRenderedRouteCardsForOption(option, placeName, isDepart);
       }
 
-      function renderResults(list, note) {
+      function renderResults(list) {
         showPlaceResultsView();
         resultsPanelState = 'places';
         setResultsBackButtonVisible(true);
@@ -36411,7 +36408,6 @@
         resultsPlaceholder.style.display = 'none';
         resultsList.style.display = 'flex';
         resultsList.innerHTML = '';
-        if (note) resultsList.innerHTML = '<div class="place-source-note">' + escapeHtml(note) + '</div>';
         // The phone's place results show the distance from the user before each address.
         var withDistance = (placeSheet.keyword || pcSideOn()) && mobilePlaceResultsOn(), withFav = placeFavOn();
         list.forEach(function(place, i) {
@@ -49302,7 +49298,7 @@
               addMarker(lat, lng, i);
             });
             fitBounds();
-            renderResults(places, data.documents[0].source === 'tmap' ? 'TMAP에서 찾은 장소입니다.' : '');
+            renderResults(places);
           })
           .catch(function() {
             if (requestId !== placeSearchRequestSerial) return;

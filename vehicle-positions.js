@@ -736,6 +736,8 @@
       return JSON.stringify(['route_id','route_uuid','site_id','day_type','departure_time','service_date','route_revision','target_stop_uuid','historical_snapshot','shared_route_token']
         .filter(function(k) { return !positionsOnly || k !== 'departure_time'; }).map(function(k) { return c[k] == null ? null : c[k]; }));
     }
+    // The server's service day ends at 04:00: the buses of 01:30 still carry the date of the evening before.
+    function serviceDay() { return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul'}).format(new Date(Date.now()-4*3600000)); }
     function positionHandoff(entry, target, resuming) {
       if (!entry || entry.target.option !== target.option || contextKey(entry.target,true) !== contextKey(target,true) ||
           (resuming ? contextKey(entry.target)!==contextKey(target) : !target.departureSelectable || !entry.target.departureSelectable)) return null;
@@ -745,7 +747,7 @@
           data.route_revision===entry.lastGood.route_revision && data.live_service_date===entry.lastGood.live_service_date) {
         data=entry.lastGood; at=entry.lastGoodAt; reference=entry.lastGoodReference;
       }
-      var today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul'}).format(new Date());
+      var today = serviceDay();
       var date = target.context.service_date || today;
       if (!data || !data.vehicles.length || !data.route_revision || date!==today || data.live_service_date!==date ||
           target.context.route_revision && target.context.route_revision!==data.route_revision) return null;
@@ -869,7 +871,7 @@
     // Their own age goes on: positions too old to show are not shown (derivePresentation).
     function recallPositions(target) {
       var kept = quickFirst() ? remembered.get(contextKey(target, true)) : null;
-      var today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul'}).format(new Date());
+      var today = serviceDay();
       if (!kept || kept.data.live_service_date !== today || (target.context.service_date || today) !== today ||
           target.context.route_revision && target.context.route_revision !== kept.data.route_revision) return null;
       return kept;
