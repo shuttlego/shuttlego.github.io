@@ -10,7 +10,7 @@
  * place of the total under it, the stops say which are behind, and the map follows the phone; its card in the list has a
  * line with the same words. The page draws these parts anew whenever it likes and calls draw(): what is put into them
  * here is put in again then.
- * A trip is { v, id, name, date, dep, depText, to, reserve, rule, stops: [{ n, lat, lng, s, a }], view }. stops[0] is where
+ * A trip is { v, id, name, date, dep, depText, to, reserve, rule, stops: [{ n, lat, lng, s, a, p }], view }. stops[0] is where
  * the user gets on, stops[to] where they get off; s: seconds from the departure to the time shown for the stop,
  * a: seconds from the stop before it for the alarm by the clock, short on purpose. view is for this page alone (which
  * route it is, the walk, the next departures): the app keeps it and gives it back after a restart.
@@ -110,6 +110,9 @@
     return rows.map(function (row, i) {
       var first = rows[0], before = rows[i - 1], stop = { n: String(row.stop_name || ''), lat: Number(row.lat), lng: Number(row.lng), s: null, a: null };
       if (!i) { stop.s = stop.a = 0; return stop; }
+      // The line from the stop before it: the app sees on it where the bus is, also when it comes by a stop early.
+      var line = String(before.next_encoded_polyline || '').trim();
+      if (line) stop.p = line;
       var shown = ahead(first.eta_time, row.eta_time);
       if (shown == null && elapsed(row) != null && elapsed(first) != null) shown = elapsed(row) - elapsed(first);
       if (shown != null) stop.s = last = Math.max(last, Math.round(shown * 60));
@@ -454,8 +457,10 @@
   function passedStop(trip) {
     if (done) return done.why === 'arrived' || done.why === 'passed' ? trip.to : -1;
     if (state.reserved || !riding()) return -1;
-    // Near the stop by its place: a stop missed on the way must not leave the bus further back in the list.
-    return Math.max(0, Number(state.passed) || 0, (state.phase === 'soon' || state.phase === 'now') && state.why === 'gps' ? trip.to - 1 : 0);
+    // Near the stop by its place: a stop missed on the way must not leave the bus further back in the list. An app that
+    // follows the line knows better: two minutes before the stop there can be another one still to come.
+    var near = state.phase === 'now' || (state.phase === 'soon' && state.progress == null);
+    return Math.max(0, Number(state.passed) || 0, near && state.why === 'gps' ? trip.to - 1 : 0);
   }
   // Two lines: what comes next, and when and where. brief: the second one on a card.
   function words(trip, times) {
@@ -492,11 +497,21 @@
   }
   // How far of the way the bus has come, 0 to 1; share: where on it each stop is.
   function share(trip, i) { var end = trip.stops[trip.to].s; return end ? Math.min(1, trip.stops[i].s / end) : i / trip.to; }
+  // It never goes back: the app says it (in thousandths). For one that does not, where it is between two stops by its place.
+  var went = { of: '', at: 0 };
   function progress(trip) {
-    var end = trip.stops[trip.to].s, eta = etaNow(), at = 0;
-    if (riding()) at = Math.max(share(trip, Math.max(0, Number(state.passed) || 0)), end && eta != null ? 1 - eta / end : 0);
-    return Math.max(0, Math.min(0.93, at));
+    if (!riding()) return 0;
+    if (state.progress != null) return Math.max(0, Math.min(0.93, Number(state.progress) / 1000));
+    var i = Math.min(trip.to - 1, Math.max(0, Number(state.passed) || 0)), at = share(trip, i), here = place(), of = trip.id + '|' + trip.to;
+    if (here) {
+      var behind = apart(here, trip.stops[i]), left = apart(here, trip.stops[i + 1]);
+      at += Math.min(0.9, behind / (behind + left || 1)) * Math.max(0, share(trip, i + 1) - at);
+    }
+    if (went.of !== of) went = { of: of, at: 0 };
+    went.at = Math.max(went.at, Math.min(0.93, at));
+    return went.at;
   }
+  function apart(a, b) { return Math.hypot((a.lng - b.lng) * Math.cos(a.lat * Math.PI / 180), a.lat - b.lat); }
   function trackHtml(trip) {
     var at = progress(trip), left = (at * 100).toFixed(1) + '%';
     return '<i style="width:calc(' + left + ' + 28px)"></i>' + trip.stops.slice(1, trip.to).map(function (stop, i) {
