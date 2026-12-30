@@ -28820,7 +28820,7 @@
 
       // ── Photos of an operator's post (switch board_photos) ──
       var BOARD_PHOTOS_MAX = 5, BOARD_PHOTO_SIDE = 1600;    // board_store.PHOTOS_MAX, PHOTO_SIDE
-      function boardPhotoUrl(photo, size) { return API_BASE + '/board-photos/' + encodeURIComponent(photo.id) + '/' + size + '.webp'; }
+      function boardPhotoUrl(photo, size) { return API_BASE + '/api/board/photos/' + encodeURIComponent(photo.id) + '/' + size + '.webp'; }
       function boardPhotosHtml(photos) {
         if (!photos || !photos.length) return '';
         return '<div class="board-photos">' + photos.map(function(photo, index) {
