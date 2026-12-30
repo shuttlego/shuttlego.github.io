@@ -1014,7 +1014,7 @@
       return shown.filter(function(vehicle) {
         return vehicle.owners.some(function(owner) { return routeId == null || Number(owner.target.context.route_id) === Number(routeId); });
       }).map(function(vehicle) {
-        return {key:vehicle.markerKey,departureTime:vehicle.departure_time,plate:vehicle.plate_suffix || '',current:current(vehicle),stale:!!vehicle.display_stale,
+        return {key:vehicle.markerKey,id:vehicle.vehicle_id || '',at:Date.parse(vehicle.observed_at)/1000,departureTime:vehicle.departure_time,plate:vehicle.plate_suffix || '',current:current(vehicle),stale:!!vehicle.display_stale,
           capacity:busCapacity(vehicle.occupancy),seats:seatsText(vehicle.occupancy),lat:Number(vehicle.lat),lon:Number(vehicle.lon)};
       });
     }
