@@ -14558,7 +14558,7 @@
   <script defer fetchpriority="high" src="ads.js?v=6"></script>
   <template id="getoffScript" data-src="getoff.js?v=5"></template><!-- read when it is needed (loadGetoff) -->
   <script defer fetchpriority="high" src="gps-network.js?v=3"></script>
-  <script defer fetchpriority="high" src="vehicle-positions.js?v=39"></script>
+  <script defer fetchpriority="high" src="vehicle-positions.js?v=40"></script>
   <script>
     window.__initShuttleApp = function() {
       try { if (window.__sgTelemetry) window.__sgTelemetry.mark('boot_ready_ms'); } catch (e) {}
@@ -15906,6 +15906,13 @@
           queue: [], active: 0, lastCallAt: 0, fails: 0, failedAt: 0, retryAt: 0, missed: false
         };
         var SESSION_REUSE_MS = 25 * 60 * 1000;
+        var SESSION_VALID_MS = 29 * 60 * 1000;   // the server takes one for 30 minutes
+        // Server switch crowd_position_recover: a position call that failed is made again after its interval and then
+        // twice as late each time, up to this; and for this long after the server last gave or renewed the route (a
+        // page that shows it asks again every 100 s).
+        var POSITION_RETRY_MAX_MS = 30000;
+        var POSITION_KEEP_MS = 120000;
+        var POSITION_WAKE_MS = 2000;             // the app is not in front yet: nothing was called
         // Server switch crowd_attest_retry. The phone's store service answers the device check and is
         // sometimes slow or down for a while (Google advises to wait about a minute and to back off).
         // An unanswered check is tried again after these waits; then it rests until the page is
@@ -15984,6 +15991,18 @@
         }
 
         function retryOn() { return !!flags().crowd_attest_retry; }
+        function recoverOn() { return !!flags().crowd_position_recover; }
+        // The session to send. goesOn: the caller asks the server without one if there is none, and is told once there
+        // is (sg:device-session). An old one is renewed behind the answer; one the server no longer takes is none.
+        function currentSession(goesOn) {
+          if (!enabled()) return '';
+          if (!recoverOn()) return state.session;
+          var age = Date.now() - state.sessionAt;
+          if (state.session && age >= SESSION_REUSE_MS && visible()) openSession(false);
+          if (state.session && age < SESSION_VALID_MS) return state.session;
+          if (goesOn) state.missed = true;
+          return '';
+        }
         function openLater() {
           var wait = ATTEST_RETRY_MS[state.fails];
           state.fails += 1;
@@ -16065,7 +16084,9 @@
         // One request through the app, paced by the server's limits.
         function runCall(task, call) {
           var customer = String(call.customer || task.customer || '');
-          if (customer && state.failedCustomers[customer]) {
+          // A position is for the user who looks at it: it does not rest with the rest (crowd_position_recover).
+          var rests = customer && !(task.kind === 'position' && recoverOn());
+          if (rests && state.failedCustomers[customer]) {
             return Promise.resolve({ ok: false, called: false, error: 'customer_resting' });
           }
           return new Promise(function(resolve) {
@@ -16078,7 +16099,7 @@
           }).then(function(result) {
             if (result && result.network) state.network = String(result.network);
             var status = Number(result && result.http_status || 0);
-            if (customer && result && !result.ok && (status >= 500 || result.error === 'timeout' || result.error === 'network')) {
+            if (rests && result && !result.ok && (status >= 500 || result.error === 'timeout' || result.error === 'network')) {
               state.failedCustomers[customer] = true;  // rests for this session
             }
             return result;
@@ -16183,6 +16204,7 @@
         document.addEventListener('visibilitychange', function() {
           if (visible()) {
             state.failedCustomers = {};
+            Object.keys(polls).forEach(function(key) { if (polls[key].fails && polls[key].timer) polls[key].again(0); });
             if (state.fails) {
               state.fails = 0;
               state.retryAt = Math.min(state.retryAt, state.failedAt + ATTEST_MIN_GAP_MS);
@@ -16213,6 +16235,7 @@
                 network: result.network || state.network || 'cell'
               };
               if (once()) body.once = true;
+              else if (recoverOn() && result.error === 'background') return { waiting: true };   // no call, nothing to say
               return post('/api/vehicle-positions/device-result', body);
             });
         }
@@ -16227,23 +16250,54 @@
           if (!offer || !offer.target_id || !enabled() || !state.session) return;
           var key = String(offer.target_id);
           if (polls[key]) {
-            polls[key].until = Date.now() + Number(offer.lease_seconds || 20) * 1000;
+            polls[key].until = Math.max(recoverOn() ? polls[key].until : 0, Date.now() + Number(offer.lease_seconds || 20) * 1000);
+            polls[key].heardAt = Date.now();
             if (onAnswer) polls[key].onAnswer = onAnswer;
             return;
           }
-          var entry = polls[key] = { until: Date.now() + Number(offer.lease_seconds || 20) * 1000, timer: 0, onAnswer: onAnswer };
+          var entry = polls[key] = { until: Date.now() + Number(offer.lease_seconds || 20) * 1000, timer: 0, onAnswer: onAnswer,
+            heardAt: Date.now(), fails: 0, again: again };
           var interval = Math.max(5, Number(offer.interval_seconds || 30)) * 1000;
+          function again(wait) {
+            window.clearTimeout(entry.timer);
+            entry.timer = window.setTimeout(tick, wait);
+          }
+          // crowd_position_recover: what comes after an answer that is not "stop" (r is empty when it did not get through).
+          function goOn(r) {
+            if (r && r.status === 401) {
+              // The session ran out: the page asks for the route again with the next one.
+              delete polls[key];
+              state.session = '';
+              state.missed = true;
+              openSession(false);
+              return;
+            }
+            var now = Date.now(), wait = interval;
+            if (r && r.ok && r.data && r.data.accepted) {
+              entry.fails = 0;
+              entry.heardAt = now;
+              entry.until = Math.max(entry.until, now + interval * 4);
+              if (typeof entry.onAnswer === 'function') entry.onAnswer();
+            } else {
+              if (r && r.waiting) wait = POSITION_WAKE_MS;
+              else wait = Math.max(interval, Math.min(POSITION_RETRY_MAX_MS, interval * Math.pow(2, entry.fails++)));
+              entry.until = Math.max(entry.until, Math.min(now + wait + 1000, entry.heardAt + POSITION_KEEP_MS));
+            }
+            again(wait);
+          }
           function tick() {
             entry.timer = 0;
             if (!visible() || !state.session || Date.now() > entry.until) { delete polls[key]; return; }
             askPosition(offer, function() { return false; }).then(function(r) {
               if (r && r.ok && r.data && r.data.stop) { delete polls[key]; return; }
+              if (recoverOn()) { goOn(r); return; }
               if (r && r.ok && r.data && r.data.accepted) {
                 entry.until = Math.max(entry.until, Date.now() + interval * 4);
                 if (typeof entry.onAnswer === 'function') entry.onAnswer();
               }
               entry.timer = window.setTimeout(tick, interval);
             }).catch(function() {
+              if (recoverOn()) { goOn(null); return; }
               entry.timer = window.setTimeout(tick, interval);
             });
           }
@@ -16253,7 +16307,7 @@
         return {
           start: start,
           enabled: enabled,
-          session: function() { return enabled() ? state.session : ''; },
+          session: currentSession,
           ensureSession: function() { return enabled() ? openSessionBriefly() : Promise.resolve(''); },
           runInline: runInline,
           pollRoute: pollRoute,
