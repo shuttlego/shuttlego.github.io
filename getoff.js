@@ -23,6 +23,7 @@
   var INTRO_KEY = 'sg_getoff_intro', KEEP_KEY = 'sg_getoff_route';
   var RESERVE_SEC = 3600;          // a departure farther away than this is kept for later (index.html says so on the button)
   var REMIND_SEC = 600;
+  var BOARD_SEC = 180;             // "이미 탔어요" from this long before the departure
   var DONE_SHOWN_SEC = 1800;       // how it ended is still worth a window this long after
   // When the app rings: this many seconds before the stop, or this many meters from it. Changed here, no new app is
   // needed (from 0.2.1 (9); GetOffEngine.Rule also takes go and early, see scripts/getoff/engine.py for all four).
@@ -86,7 +87,6 @@
     pinoff: '<path d="M7.5 4A7 7 0 0 1 19 9c0 1.7-.7 3.6-1.7 5.4M14.5 18.6C13.2 20.3 12 21.5 12 21.5S5 14.2 5 9c0-.6.1-1.2.2-1.8M3.5 3.5l17 17"/>',
     sound: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.7 7.7 0 0 1 0 11"/>',
     vibrate: '<rect x="8" y="4" width="8" height="16" rx="1.8"/><path d="M4.5 8.5v7M19.5 8.5v7"/>',
-    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.3l3.3 2"/>',
     flag: '<path d="M6 21V4h11l-2 4 2 4H6"/>'
   };
   var BUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M6 3h12a2.5 2.5 0 0 1 2.5 2.5V17a2 2 0 0 1-1.5 1.9V21h-3v-2H8v2H5v-2.1A2 2 0 0 1 3.5 17V5.5A2.5 2.5 0 0 1 6 3zm.3 3v6h11.4V6zM7.5 14a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6zm9 0a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z"/></svg>';
@@ -197,6 +197,7 @@
       if (layer && /^(menu|stops|ask)$/.test(layer.kind)) closeLayer(true);   // ended from the notification
       if (state.ended) ended(state.ended);
     }
+    compareBus();
     render();
   }
   function started() {
@@ -278,7 +279,7 @@
     var trip = state.trip, next = (trip.view && trip.view.next || []).filter(function (item) { return item.base + trip.view.offset * 60 > now(); })[0];
     openLayer('sheet', '<h1>' + trip.depText + ' 셔틀에 타셨나요?</h1><p class="go-text">출발하고 15분이 지났는데 아직 움직이지 않는 것 같아요.</p><div class="go-stack">' +
       button('탔어요', 'fill', 'board') + (next ? button(hhmm(next.base + trip.view.offset * 60) + ' 셔틀로 바꾸기', 'line', 'next') : '') + button('안내 종료', 'text', 'stop') + '</div>', 'ask', function () { askedAway = trip.id; });
-    onLayer('board', function () { closeLayer(); call('board'); });
+    onLayer('board', function () { closeLayer(); boarded('tap'); });
     onLayer('stop', function () { closeLayer(); call('stop'); host.event('getoff_stop'); });
     onLayer('next', function (el) {
       el.disabled = true;
@@ -288,6 +289,62 @@
       }, function () { el.disabled = false; toast('다음 셔틀을 불러오지 못했어요. 잠시 후 다시 눌러 주세요.'); });
     });
   }
+  // On the bus: said by hand, or seen (compareBus). The app takes it as final.
+  function boarded(how) {
+    call('board');
+    host.event('getoff_board_' + how);
+  }
+  // The app tells it from the phone alone, and late when the bus crawls. While the trip is open the page has the bus's
+  // place as well: the two going the same way side by side, farther than anybody walks, is the ride. Places apart, old ones
+  // or none say nothing. Tried on a day's bus runs, and on people who only stand or walk there: design, chapter 18.
+  var SIDE = { early: 600, exact: 50, near: 60, drift: 45, ahead: 40, walk: 1.8, far: 250, gap: 20, keep: 180 };
+  var side = { id: '', phone: [], buses: {} };
+  function compareBus() {
+    var trip = state.on && !state.reserved && !riding() ? state.trip : null, at = Number(state.fixAt);
+    if (!trip || !host.buses || now() < trip.dep - SIDE.early) return;   // (a page of an older release has none)
+    if (side.id !== trip.id) side = { id: trip.id, phone: [], buses: {} };
+    function add(list, one) {
+      if (list.length && one.at <= list[list.length - 1].at) return;
+      list.push(one);
+      while (list[0].at < one.at - SIDE.keep) list.shift();
+    }
+    if (place() && !(Number(state.acc) > SIDE.exact)) add(side.phone, { at: at, lat: Number(state.lat), lng: Number(state.lng) });
+    host.buses(trip).forEach(function (bus) {
+      if (!bus.id || !isFinite(bus.at)) return;
+      var seen = side.buses[bus.id] = side.buses[bus.id] || [];
+      add(seen, { at: bus.at, lat: bus.lat, lng: bus.lon });
+      if (!side.said && sideBySide(seen, trip.stops[0])) { side.said = true; boarded('seen'); }
+    });
+  }
+  // Where the phone was at that time, between two of its places; null when they are too far apart to say.
+  function phoneAt(at) {
+    for (var i = side.phone.length - 1; i > 0; i -= 1) {
+      var a = side.phone[i - 1], b = side.phone[i];
+      if (at > b.at) return null;
+      if (at < a.at) continue;
+      if (b.at - a.at > SIDE.gap) return null;
+      var part = (at - a.at) / (b.at - a.at);
+      return { lat: a.lat + part * (b.lat - a.lat), lng: a.lng + part * (b.lng - a.lng) };
+    }
+    return null;
+  }
+  // From the latest place back, as long as the two stay together.
+  function sideBySide(seen, stop) {
+    var last = null, offs = [];
+    for (var i = seen.length - 1; i >= 0; i -= 1) {
+      var bus = seen[i], phone = phoneAt(bus.at);
+      if (!phone) { if (last) return false; continue; }
+      // Which way of the bus it is, as a place beside the stop: that stays as it is for one who sits in it.
+      var off = { lat: stop.lat + phone.lat - bus.lat, lng: stop.lng + phone.lng - bus.lng };
+      if (steps(phone, bus) > SIDE.near || offs.some(function (other) { return steps(other, off) > SIDE.drift; })) return false;
+      offs.push(off);
+      if (!last) { last = { bus: bus, phone: phone }; continue; }
+      var went = Math.min(steps(bus, last.bus), steps(phone, last.phone));
+      if (offs.length > 2 && went >= Math.min(SIDE.far, SIDE.ahead + SIDE.walk * (last.bus.at - bus.at)) && steps(last.bus, stop) - steps(bus, stop) >= went / 2) return true;
+    }
+    return false;
+  }
+  function steps(a, b) { return apart(a, b) * 111000; }
   // What is missing before the app can start (the start is kept until it is allowed), or in the middle of a ride.
   var PROBLEMS = {
     location: ['pinoff', '위치를 허용해 주세요', '내릴 정류장에 가까워졌는지 알려면 위치가 필요해요. 설정에서 위치를 ‘앱 사용 중에만 허용’으로 바꿔 주세요.'],
@@ -385,7 +442,6 @@
       row('vibrate', '진동', '', toggle('vibrate', '진동')) +
       row('sound', '알람 소리', state.silent === false ? '무음 모드에서는 소리가 안 날 수 있어요' : '무음 모드에서도 울려요', toggle('sound', '알람 소리'), true) +
       '<label class="go-volume' + (set.sound ? '' : ' is-off') + '"><span>작게</span><input type="range" min="1" max="10" step="1" data-set="volume" value="' + (Number(set.volume) || 7) + '" aria-label="알람 소리 크기"' + (set.sound ? '' : ' disabled') + '><span>크게</span></label>' +
-      (state.exact === false ? row('clock', '제시간에 울리기', '‘알람 및 리마인더’를 켜면 위치를 못 찾을 때도 제시간에 울려요', button('켜기', 'small', 'exact')) : '') +
       (!state.reserved && PROBLEMS[state.problem] ? problemHtml() : '') +
       button(state.reserved ? '예약 취소' : '안내 종료', 'end', 'stop') + '</div>', 'menu');
     layer.el.firstChild.setAttribute('aria-label', '하차 안내 메뉴');
@@ -393,7 +449,6 @@
     onLayer('to', pickStop);
     onLayer('stop', function () { closeLayer(true); confirmStop(); });
     onLayer('problem', openProblem);
-    onLayer('exact', function () { closeLayer(); call('settings', { what: 'exact' }); });
     layer.el.addEventListener('change', function (event) {
       var name = event.target.getAttribute('data-set'), set = state.settings = state.settings || {};
       if (!name) return;
@@ -567,7 +622,7 @@
     renderPage(where());
     // Minutes go by without a word from the app.
     var wanted = state.on || !!done;
-    if (wanted && !clock) clock = setInterval(function () { if (document.visibilityState === 'visible') { renderMenu(); renderPage(where()); } }, 5000);
+    if (wanted && !clock) clock = setInterval(function () { if (document.visibilityState === 'visible') { compareBus(); renderMenu(); renderPage(where()); } }, 5000);
     if (!wanted && clock) { clearInterval(clock); clock = 0; }
   }
   function renderPage(spot) {
@@ -615,11 +670,12 @@
       barEl.__kind = kind;
       barEl.innerHTML = kind === 'done'
         ? '<div class="go-row">' + doneMark(done, 20) + '<div class="go-words"></div><button type="button" class="go-ok" data-go="ok">확인</button></div>'
-        : '<div class="go-track" aria-hidden="true"></div><div class="go-row"><div class="go-words" role="status"></div><button type="button" class="go-more" data-go="menu" aria-label="안내 메뉴 열기">' + icon('menu', 26, 2.1) + '</button></div>';
+        : '<div class="go-track" aria-hidden="true"></div><div class="go-row"><div class="go-words" role="status"></div><button type="button" class="go-more" data-go="menu" aria-label="안내 메뉴 열기">' + icon('menu', 26, 2.1) + '</button></div><button type="button" class="go-boarded" data-go="boarded" hidden>이미 탔어요</button>';
       barEl.addEventListener('click', function (event) {
         var target = event.target.closest('[data-go]'), what = target && target.getAttribute('data-go');
         event.stopPropagation();
         if (what === 'menu') openMenu();
+        else if (what === 'boarded') boarded('tap');
         else if (what === 'problem') openProblem();
         else if (what === 'ok') doneClosed();
       });
@@ -637,6 +693,8 @@
       foot.classList.toggle('is-full', said.full);
       put(barEl.firstChild, trackHtml(trip));
       put(lines, wordsHtml(said));
+      // For one who sits in it while the bar still waits: from the time it may have come.
+      barEl.querySelector('.go-boarded').hidden = riding() || now() < trip.dep - BOARD_SEC;
       if (!!problem !== !!PROBLEMS[state.problem] || (problem && problem.__what !== state.problem)) {
         if (problem) problem.remove();
         if (PROBLEMS[state.problem]) { barEl.insertAdjacentHTML('beforeend', problemHtml()); barEl.lastChild.__what = state.problem; }
@@ -876,6 +934,7 @@
     '.is-full .go-track::before{background:rgba(255,255,255,.35)}.is-full .go-track>i,.is-full .go-track>u{background:#fff}.is-full .go-track>b{border-color:#1428a0}.is-full .go-track>span{border-color:#fff;box-shadow:0 0 0 1.5px #1428a0}',
     '.go-row{display:flex;align-items:center;gap:10px;padding:17px 18px 14px}.go-words{flex:1;min-width:0}.go-words b{display:block;overflow:hidden;color:#1428a0;font-size:17px;font-weight:800;line-height:22px;text-overflow:ellipsis;white-space:nowrap}.go-words span{display:flex;align-items:center;gap:4px;margin-top:1px;color:#4b5563;font-size:13px;font-weight:500;line-height:18px}.go-words i{flex:0 0 auto;color:#1428a0}.go-words em{min-width:0;overflow:hidden;font-style:normal;text-overflow:ellipsis;white-space:nowrap}.go-words .is-lost{color:#9a3412}',
     '.go-more{display:flex;align-items:center;justify-content:center;flex:0 0 auto;width:44px;height:44px;margin:-2px -10px -2px 0;padding:0;border:0;background:none}.is-full .go-bar .go-words :is(b,span,i),.is-full .go-bar .go-more{color:#fff}',
+    '.go-bar .go-boarded{display:block;width:calc(100% - 36px);height:44px;margin:0 18px 14px;padding:0;border:0;border-radius:12px;background:#eef1fb;color:#1428a0;font-size:15px;font-weight:700}.go-bar .go-boarded[hidden]{display:none}',
     '.go-problem{display:flex;align-items:center;justify-content:space-between;gap:10px;width:calc(100% - 36px);min-height:44px;margin:0 18px 14px;padding:8px 14px;border:0;border-radius:12px;background:#fff1dc;text-align:left}:is(.go-bar,.go-layer) .go-problem{color:#8a4600;font-size:14px;font-weight:600}.go-problem span{flex:0 0 auto;text-decoration:underline}.go-sets .go-problem{width:100%;margin:10px 0 0}',
     '.go-bar.is-done{border-top:4px solid #15803d}.go-bar.is-done.is-other{border-top-color:#6b7280}.is-done .go-row{gap:11px;padding:15px 18px}.is-done .go-words b{color:#111827}.is-done .go-words em{white-space:normal}.go-bar .go-done-mark{width:34px;height:34px}.go-bar .go-ok{flex:0 0 auto;height:44px;margin:-5px 0;padding:0;border:0;background:none;color:#fff;font-size:13.5px;font-weight:700}.go-ok::before{content:none}.go-bar .go-ok{border:5px solid transparent;border-radius:22px;background:#1428a0 padding-box;padding:0 18px}',
     '.go-chip{position:fixed;left:50%;top:calc(15px + var(--edge-top,0px));z-index:18;display:none;align-items:center;gap:6px;height:38px;padding:0 16px 0 13px;border-radius:19px;background:#1428a0;color:#fff;font-size:14px;font-weight:700;white-space:nowrap;box-shadow:0 2px 10px rgba(15,23,42,.22);transform:translateX(-50%);pointer-events:none}body.route-steps-map:not(.route-line-view) .go-chip{display:flex}',

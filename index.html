@@ -14526,9 +14526,9 @@
   <!-- defer keeps the order; fetchpriority keeps the download priority these
        scripts had as parser-blocking tags (browsers fetch deferred scripts last). -->
   <script defer fetchpriority="high" src="ads.js?v=6"></script>
-  <template id="getoffScript" data-src="getoff.js?v=4"></template><!-- read when it is needed (loadGetoff) -->
+  <template id="getoffScript" data-src="getoff.js?v=5"></template><!-- read when it is needed (loadGetoff) -->
   <script defer fetchpriority="high" src="gps-network.js?v=3"></script>
-  <script defer fetchpriority="high" src="vehicle-positions.js?v=38"></script>
+  <script defer fetchpriority="high" src="vehicle-positions.js?v=39"></script>
   <script>
     window.__initShuttleApp = function() {
       try { if (window.__sgTelemetry) window.__sgTelemetry.mark('boot_ready_ms'); } catch (e) {}
@@ -51481,6 +51481,11 @@
             return routeSteps.step === 'map' && !routeLinePage() ? Math.min(routeTripSheetHeight(), routeTripHeights().half) + (adsController ? adsController.reservedHeight() : 0) + 14 : 72 + sheetEdgeBottom();
           },
           keep: function(option, card) { return buildRouteShareSnapshot(option, card); },
+          // Where the buses of this departure were last seen, as the map has them: nothing is asked for it.
+          buses: function(trip) {
+            return liveVehicleController && typeof liveVehicleController.buses === 'function'
+              ? liveVehicleController.buses(trip.view.route_id).filter(function(bus) { return bus.departureTime === trip.view.time; }) : [];
+          },
           alight: function(option) {
             var stop = resolveRouteSummaryStops(routeShownStops(option).rows, option, !!currentIsDepart).alightStop;
             return stop ? stop.stop_uuid || stop.stop_name : '';
