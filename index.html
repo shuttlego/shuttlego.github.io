@@ -36051,6 +36051,7 @@
           syncRouteCardTimeSummary(card, option, placeName, isDepart);
         });
         scheduleRouteWalkingSortRefresh();
+        scheduleRouteDurationSortRefresh();
       }
 
       function refreshSelectedRouteOptionMap(option, placeName, isDepart) {
@@ -42369,26 +42370,10 @@
         return Math.max(0, targetMin - finalMin);
       }
 
-      function getArrivalByOptionActiveSummary(option) {
-        if (!option || typeof option !== 'object') return null;
-        var departureTime = getOptionDisplayDepartureTime(option);
-        var selectedMode = getRouteModeSelection(option, departureTime);
-        var entry = getRouteTimeSummaryEntry(option, departureTime);
-        if (entry && entry.status === 'ready') {
-          if (selectedMode === 'transit' && entry.transit_summary) return entry.transit_summary;
-          if (selectedMode === 'walk' && entry.summary) return entry.summary;
-          return entry.transit_summary || entry.summary || null;
-        }
-        var selectedTransit = getSelectedTransitOption(option, departureTime);
-        if (selectedMode === 'transit' && selectedTransit) {
-          return buildTransitTimelineData(option, currentPlaceName || '', !!currentIsDepart, selectedTransit);
-        }
-        return null;
-      }
-
       function getRouteOptionTotalDurationMinutes(option) {
-        var activeSummary = getArrivalByOptionActiveSummary(option) ||
-          getActiveRouteTimelineData(option, currentPlaceName || '', !!currentIsDepart);
+        // The time the card shows: with transit chosen that of the trip by transit, not of the walk
+        // its summary was worked out for first.
+        var activeSummary = getActiveRouteTimelineData(option, currentPlaceName || '', !!currentIsDepart);
         var summaryDuration = Number(activeSummary && activeSummary.total_minutes || 0);
         if (isFinite(summaryDuration) && summaryDuration > 0) {
           return summaryDuration;
@@ -46968,6 +46953,55 @@
         }, 60);
       }
 
+      // 소요시간순: a plain search and "더 찾기" draw the cards before their times are known, in the order
+      // of an estimate. Once the times of all of them are in, the list is put in order, once: not at each
+      // card that learns its time, and never again by itself after that. It waits while the list is
+      // touched, and the card at the top of a list that was scrolled stays where it is.
+      var routeDurationSortOwed = false;
+      var routeDurationSortTimer = null;
+      var routeListTouch = { down: false, at: 0 };
+      var ROUTE_LIST_TOUCH_REST_MS = 300;
+      // 'loading': some are being looked up. 'later': only those the server asked to wait for are missing.
+      // A card whose lookup failed is not waited for.
+      function getRouteDurationsState(options) {
+        var state = 'known';
+        (Array.isArray(options) ? options : []).forEach(function(option) {
+          if (!option || state === 'loading' || isShuttleTransferOption(option) || getSelectedTransitOption(option)) return;
+          var entry = getRouteTimeSummaryEntry(option, getOptionDisplayDepartureTime(option));
+          if (entry && entry.status !== 'loading') return;
+          if (!entry && isRouteTimeSummaryHeld(option, currentPlaceName, currentIsDepart)) return;
+          state = !entry && getRouteTimeSummaryPauseMs() > 0 ? 'later' : 'loading';
+        });
+        return state;
+      }
+
+      function scheduleRouteDurationSortRefresh(delayMs) {
+        if (!routeDurationSortOwed || currentSortMode !== 'duration' || routeDurationSortTimer != null) return;
+        routeDurationSortTimer = setTimeout(function() {
+          routeDurationSortTimer = null;
+          if (!routeDurationSortOwed || currentSortMode !== 'duration' ||
+              !routeOptionsWrap || !routeOptionsWrap.classList.contains('show') ||
+              activeTransitPickerState || (routeSortMenu && !routeSortMenu.hidden) ||
+              (routeSteps.step === 'map' && !pcSideOn()) ||   // a phone's trip hides the list; asked again on the way back
+              !getCurrentRouteCanonicalOptions().length) return;
+          var state = getRouteDurationsState(getCurrentRouteCanonicalOptions());
+          if (state === 'loading') return;   // the card that comes next asks again
+          if (routeListTouch.down || Date.now() - routeListTouch.at < ROUTE_LIST_TOUCH_REST_MS) {
+            scheduleRouteDurationSortRefresh(ROUTE_LIST_TOUCH_REST_MS);
+            return;
+          }
+          if (state === 'known') routeDurationSortOwed = false;
+          var before = Array.isArray(currentRouteOptions) ? currentRouteOptions : [];
+          var displayed = refreshCurrentRouteDisplayedOptions();
+          if (displayed.length === before.length && displayed.every(function(option, idx) { return before[idx] === option; })) return;
+          var place = routeListPlace();
+          rerenderCurrentRouteOptions(findCurrentRouteOptionById(currentPinnedRouteId), currentPlaceName, currentIsDepart, {
+            preserveListViewport: !routeSteps.step, keepExpanded: true, preserveMapViewport: true
+          });
+          returnRouteListTo(place);
+        }, delayMs || 60);
+      }
+
       // Recommended order while the server chooses the number of transfers (transfer_auto_depth):
       // transfer journeys have no score of their own, so the comparator above would order them
       // by the walk to the first stop, and a three-hour journey from a near stop would climb
@@ -47042,9 +47076,11 @@
           if (transferAutoDepthOn()) return sortRecommendedKeepingTransferOrder(sorted, compareRecommended);
           sorted.sort(compareRecommended);
         } else if (departureSortMode === 'duration') {
+          var durations = new Map();
+          sorted.forEach(function(option) { durations.set(option, getRouteOptionTotalDurationMinutes(option)); });
           sorted.sort(function(a, b) {
-            var durationA = getRouteOptionTotalDurationMinutes(a);
-            var durationB = getRouteOptionTotalDurationMinutes(b);
+            var durationA = durations.get(a);
+            var durationB = durations.get(b);
             if (durationA !== durationB) return durationA - durationB;
             var ta = getOptionDisplayDepartureTime(a);
             var tb = getOptionDisplayDepartureTime(b);
@@ -47110,6 +47146,7 @@
         routeSortTrigger.setAttribute('aria-expanded', 'false');
         if (restoreFocus) routeSortTrigger.focus({ preventScroll: true });
         scheduleRouteWalkingSortRefresh();
+        scheduleRouteDurationSortRefresh();
       }
 
       function positionRouteSortMenu() {
@@ -47170,10 +47207,14 @@
         setArrivalByFirstCardAutoActivation(false);
         updateSortButtons();
         if (getCurrentRouteCanonicalOptions().length) {
+          // The order just chosen is read from its first card, not from wherever the card that was
+          // first before has gone.
+          var fromTop = !!routeSteps.step;
           rerenderCurrentRouteOptions(findCurrentRouteOptionById(currentPinnedRouteId),
             currentPlaceName, currentIsDepart, {
-              preserveListViewport: true, keepExpanded: true, preserveMapViewport: true
+              preserveListViewport: !fromTop, keepExpanded: true, preserveMapViewport: true
             });
+          if (fromTop) resetResultsListWrapScroll();
         }
       }
 
@@ -48057,6 +48098,7 @@
               (transferHasMore ? ROUTE_SEARCH_BATCH_SIZE : 0)
             ) + '개)';
         loadMoreBtn.addEventListener('click', function() {
+          if (currentSortMode === 'duration') routeStepOrder = null;   // the new cards go in among the others
           if (searchCoordinator && typeof searchCoordinator.requestMore === 'function') {
             searchCoordinator.requestMore();
             return;
@@ -48252,6 +48294,7 @@
           currentSortMode,
           currentRouteTimeBasisUsed
         );
+        routeDurationSortOwed = currentSortMode === 'duration' && getRouteDurationsState(options) !== 'known';
         scheduleRouteTimeSummaryPrefetch(options, placeName, isDepart);
       }
 
@@ -51118,7 +51161,7 @@
         if (card) mirrorRouteStepVehicles(card, option);
       }
       // Another departure chosen on a card leaves the cards in their places until they are sorted anew: the one under
-      // the finger would otherwise move away from it.
+      // the finger would otherwise move away from it. So does 도보 or 대중교통 in the order of time taken.
       var routeStepOrder = null;
       function keepRouteStepOrder(displayed) {
         if (!routeStepOrder || !routeSteps.step || routeStepOrder.serial !== routeRequestSerial || routeStepOrder.sort !== currentSortMode) return displayed;
@@ -51127,6 +51170,10 @@
           return [option, before >= 0 ? before : routeStepOrder.options.length + index];
         }));
         return displayed.slice().sort(function(a, b) { return place.get(a) - place.get(b); });
+      }
+      function holdRouteStepOrder() {
+        if (routeStepOrder && routeStepOrder.serial === routeRequestSerial && routeStepOrder.sort === currentSortMode) return;
+        routeStepOrder = { serial: routeRequestSerial, sort: currentSortMode, options: (currentRouteOptions || []).slice() };
       }
       function activateRouteStepCard(card, option, placeName, isDepart) {
         var opens = pcSideOn() && routeSteps.step === 'map';
@@ -51141,9 +51188,7 @@
         if (routeSteps.step === 'map') { setRouteTripFree(false); scheduleRouteTripFit(320); }
       }
       function selectRouteStepCard(card, option, placeName, isDepart) {
-        if (!routeStepOrder || routeStepOrder.serial !== routeRequestSerial || routeStepOrder.sort !== currentSortMode) {
-          routeStepOrder = { serial: routeRequestSerial, sort: currentSortMode, options: (currentRouteOptions || []).slice() };
-        }
+        holdRouteStepOrder();
         disableArrivalByFirstCardAutoActivationForManualCard(card);
         if (!card.classList.contains('selected')) activateRouteStepCard(card, option, placeName, isDepart);
       }
@@ -52116,6 +52161,7 @@
           e.stopPropagation();
           var state = routeStepTransitState(option);
           if (mode || policy || transit || retry || run || time) showRouteForStops();
+          if ((mode || policy || transit || retry) && currentSortMode === 'duration') holdRouteStepOrder();
           if (mode || policy || transit || more || retry) holdRouteTripRow();
           else if (run || time || line) holdRouteTripRow(option);
           if (mode) {
@@ -52378,6 +52424,24 @@
       if (routeOptionsWrap) ['pointerdown', 'wheel', 'keydown'].forEach(function(type) {
         routeOptionsWrap.addEventListener(type, function() { routeSteps.byHand = true; }, { passive: true, capture: true });
       });
+      // The list is touched (scheduleRouteDurationSortRefresh waits for it).
+      if (routeOptionsWrap) {
+        ['pointerdown', 'pointermove', 'wheel'].forEach(function(type) {
+          routeOptionsWrap.addEventListener(type, function() {
+            if (type === 'pointerdown') routeListTouch.down = true;
+            routeListTouch.at = Date.now();
+          }, { passive: true, capture: true });
+        });
+        ['pointerup', 'pointercancel'].forEach(function(type) {
+          window.addEventListener(type, function() {
+            if (routeListTouch.down) routeListTouch = { down: false, at: Date.now() };
+          }, { passive: true, capture: true });
+        });
+        // A flick goes on after the finger has left.
+        document.addEventListener('scroll', function(e) {
+          if (e.target && e.target.contains && e.target.contains(routeOptionsWrap)) routeListTouch.at = Date.now();
+        }, { passive: true, capture: true });
+      }
       function openFirstPcRoute(option) {
         if (!pcSideOn() || !routeSteps.step || sharedRouteState.active || !option) return false;
         var id = Number(option.route_id) || 0;
