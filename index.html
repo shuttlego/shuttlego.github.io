@@ -635,13 +635,27 @@
             sessionStorage.setItem('sg_min_build_reload', String(min));
           } catch (e) { return; }
           event('sw_forced_refresh');
-          function reload() { location.reload(); }
-          var controller = navigator.serviceWorker && navigator.serviceWorker.controller;
-          if (!controller || !window.MessageChannel) { reload(); return; }
-          var channel = new MessageChannel(), timer = setTimeout(reload, 8000);
-          channel.port1.onmessage = function() { clearTimeout(timer); reload(); };
-          try { controller.postMessage({ type: 'sg-refresh-shell' }, [channel.port2]); } catch (e) { clearTimeout(timer); reload(); }
+          reloadFresh(false);
         }
+        // Has the service worker fetch the newest page, then loads it. `sure` (the button in 더보기): when the
+        // worker could not, its copy is dropped, so that the reload is answered from the network.
+        function reloadFresh(sure) {
+          var over = false, timer = 0;
+          function done(fresh) {
+            if (over) return;
+            over = true; clearTimeout(timer);
+            function reload() { location.reload(); }
+            if (fresh || !sure || !window.caches) { reload(); return; }
+            window.caches.delete(SW_CACHES[0]).then(reload, reload);
+          }
+          var controller = navigator.serviceWorker && navigator.serviceWorker.controller;
+          if (!controller || !window.MessageChannel) { done(false); return; }
+          var channel = new MessageChannel();
+          timer = setTimeout(function() { done(false); }, 8000);
+          channel.port1.onmessage = function(e) { done(!!(e.data && e.data.ok)); };
+          try { controller.postMessage({ type: 'sg-refresh-shell' }, [channel.port2]); } catch (e) { done(false); }
+        }
+        window.__sgReloadFresh = reloadFresh;
         function apply(flags) {
           enforceMinBuild(flags);
           if (!('serviceWorker' in navigator) || !window.caches) return;
@@ -13753,6 +13767,14 @@
     .pc-more-row svg { flex: none; width: 22px; height: 22px; color: #4b5563; }
     .pc-more-row::after { content: ''; flex: none; width: 7px; height: 7px; margin: 0 4px 0 auto; border-top: 1.8px solid #9ca3af; border-right: 1.8px solid #9ca3af; transform: rotate(45deg); }
     .pc-more-row:hover { color: #1428a0; }
+    .pc-more-row.pc-more-version { color: #111827; cursor: default; }
+    .pc-more-version::after { content: none; }
+    .pc-more-version-no { margin-left: -6px; font-size: 14px; font-weight: 500; color: #6b7280; }
+    .pc-more-latest { margin-left: auto; font-size: 14px; font-weight: 500; color: #4b5563; }
+    .pc-more-update { display: inline-flex; align-items: center; gap: 5px; height: 32px; margin-left: auto; padding: 0 12px; border: 0; border-radius: 10px; background: #1428a0; color: #fff; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+    .pc-more-update svg { width: 14px; height: 14px; color: inherit; }
+    .pc-more-update:disabled { opacity: .6; cursor: default; }
+    .pc-more-latest[hidden], .pc-more-update[hidden] { display: none; }
     .pc-more-new { display: inline-grid; place-items: center; width: 17px; height: 17px; margin-left: -6px; border-radius: 50%; background: #ef4444; color: #fff; font-size: 10.5px; font-weight: 700; }
     .pc-more-new[hidden] { display: none; }
     .pc-more-legal { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; margin: 0 20px; padding: 14px 0; border-top: 1px solid #eceef1; font-size: 14px; line-height: 30px; color: #6b7280; }
@@ -13761,10 +13783,10 @@
     .pc-more-app { margin: auto 20px 0; padding: 18px 0 20px; border-top: 1px solid #eceef1; }
     .pc-more-app p { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; font-size: 15px; font-weight: 600; line-height: 1.45; }
     .pc-more-app p em { font-style: normal; color: #1428a0; }
-    .pc-more-app img { width: 44px; height: 44px; border-radius: 11px; }
+    .pc-more-app p img { width: 44px; height: 44px; border-radius: 11px; }
     .pc-more-app div { display: flex; gap: 8px; }
-    .pc-more-app a { flex: 1; display: grid; place-items: center; height: 44px; border: 1px solid #d9dde3; border-radius: 11px; color: #111827; font-size: 14.5px; font-weight: 700; text-decoration: none; }
-    .pc-more-app a:hover { border-color: #1428a0; color: #1428a0; }
+    .pc-more-app a { flex: 1; display: grid; place-items: center; height: 44px; border-radius: 11px; background: #1b1b1b; color: #fff; font-size: 14.5px; font-weight: 700; text-decoration: none; }
+    .pc-more-app a:hover { background: #333; }
 
     /* In the middle of everything, as on the PC before: login and what must be answered. */
     html.pc-side :is(.favorite-login-modal, .route-refresh-confirm-modal, .app-dialog-modal, .review-login-code-modal) {
@@ -14054,10 +14076,11 @@
     <button type="button" class="pc-more-row" data-pc-more="reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4.5" width="14" height="16.5" rx="2.5"/><path d="M9 4.5V3h6v1.5M9 11h6M9 15h4"/></svg>내 제보 기록</button>
     <button type="button" class="pc-more-row" data-pc-more="issue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L8.5 19z"/></svg>이슈 / 건의</button>
     <button type="button" class="pc-more-row" data-pc-more="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/></svg>설정</button>
-    <div class="pc-more-legal"><button type="button" data-pc-more="terms">이용약관</button><button type="button" data-pc-more="privacy">개인정보처리방침</button><span id="pcMoreVersion" hidden></span></div>
+    <div class="pc-more-row pc-more-version"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.75"/><path d="M12 11v5M12 7.9v.1"/></svg>버전 정보<span class="pc-more-version-no" id="pcMoreVersionNo"></span><span class="pc-more-latest" id="pcMoreLatest" hidden>최신버전</span><button type="button" class="pc-more-update" id="pcMoreUpdate" title="최신 버전으로 새로고침" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.2M20 4.5V11h-6.5"/></svg><span>업데이트</span></button></div>
+    <div class="pc-more-legal"><button type="button" data-pc-more="terms">이용약관</button><button type="button" data-pc-more="privacy">개인정보처리방침</button></div>
     <div class="pc-more-app">
       <p><span>폰에서는 <em>셔틀Go 앱</em>으로<br />더 편하게 볼 수 있습니다</span><img src="/images/app_main_icon.png" alt="" /></p>
-      <div><a id="pcMorePlay" target="_blank" rel="noopener">Google Play</a><a id="pcMoreAppStore" target="_blank" rel="noopener">App Store</a></div>
+      <div><a id="pcMorePlay" target="_blank" rel="noopener"><img src="/images/store_google_play.svg" width="114" height="24" alt="Google Play" loading="lazy" /></a><a id="pcMoreAppStore" target="_blank" rel="noopener"><img src="/images/store_app_store.svg" width="97" height="24" alt="App Store" loading="lazy" /></a></div>
     </div>
   </section>
 
@@ -30711,6 +30734,19 @@
         updateAccountMenuUi();
         pcMore.scrollTop = 0;
         pcMore.hidden = false;
+        checkPcVersion();
+      }
+      // 버전 정보: is a newer page out than this one? Asked each time 더보기 opens (one small static file), as a tab
+      // left open, or a page the service worker answered with, can be an older one. No answer: nothing is said.
+      function checkPcVersion() {
+        if (!window.__SG_BUILD) return;
+        fetch('/asset-manifest.json', { cache: 'no-cache' }).then(function(res) { return res.ok ? res.json() : {}; }).then(function(site) {
+          if (!site.build) return;
+          // By time too: just after a deploy the CDN may still hand out the manifest of the one before.
+          var old = site.build !== window.__SG_BUILD && Number(site.build_time) > Number(window.__SG_BUILD_TIME);
+          document.getElementById('pcMoreLatest').hidden = old;
+          document.getElementById('pcMoreUpdate').hidden = !old;
+        }).catch(function() {});
       }
       // The sidebar's own pages in the count of what Back closes. Favourites and the inner pages have theirs.
       function pcPageDepth() {
@@ -30841,11 +30877,12 @@
         });
         document.getElementById('pcMorePlay').href = PLAY_STORE_URL;
         document.getElementById('pcMoreAppStore').href = APP_STORE_URL;
-        if (window.__SG_BUILD) {
-          var pcMoreVersion = document.getElementById('pcMoreVersion');
-          pcMoreVersion.textContent = '버전 ' + String(window.__SG_BUILD).slice(0, 12);
-          pcMoreVersion.hidden = false;
-        }
+        document.getElementById('pcMoreVersionNo').textContent = window.__SG_VERSION || '개발용';
+        document.getElementById('pcMoreUpdate').addEventListener('click', function() {
+          this.disabled = true;
+          this.lastElementChild.textContent = '업데이트 중';
+          window.__sgReloadFresh(true);
+        });
         pcFoldBtn.addEventListener('click', function() { setPcFolded(!document.documentElement.classList.contains('pc-folded')); });
         searchClearBtn.addEventListener('mousedown', function(event) { event.preventDefault(); });
         searchClearBtn.addEventListener('click', function() {
