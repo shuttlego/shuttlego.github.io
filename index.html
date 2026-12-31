@@ -36051,7 +36051,7 @@
           syncRouteCardTimeSummary(card, option, placeName, isDepart);
         });
         scheduleRouteWalkingSortRefresh();
-        scheduleRouteDurationSortRefresh();
+        scheduleRouteTimesSortRefresh();
       }
 
       function refreshSelectedRouteOptionMap(option, placeName, isDepart) {
@@ -46953,17 +46953,24 @@
         }, 60);
       }
 
-      // 소요시간순: a plain search and "더 찾기" draw the cards before their times are known, in the order
+      // The orders that follow the times on the cards: 소요시간순, and 추천순 of a search with transit
+      // (getShownRecommend).
+      function routeOrderFollowsCardTimes() {
+        return currentSortMode === 'duration' || (currentSortMode === 'recommended' && !!selectedTransitSearch &&
+          !isArrivalByRouteTimeBasis(currentRouteTimeBasisUsed));
+      }
+
+      // In them a plain search and "더 찾기" draw the cards before their times are known, in the order
       // of an estimate. Once the times of all of them are in, the list is put in order, once: not at each
       // card that learns its time, and never again by itself after that. It waits while the list is
       // touched, and the card at the top of a list that was scrolled stays where it is.
-      var routeDurationSortOwed = false;
-      var routeDurationSortTimer = null;
+      var routeTimesSortOwed = false;
+      var routeTimesSortTimer = null;
       var routeListTouch = { down: false, at: 0 };
       var ROUTE_LIST_TOUCH_REST_MS = 300;
       // 'loading': some are being looked up. 'later': only those the server asked to wait for are missing.
       // A card whose lookup failed is not waited for.
-      function getRouteDurationsState(options) {
+      function getRouteTimesState(options) {
         var state = 'known';
         (Array.isArray(options) ? options : []).forEach(function(option) {
           if (!option || state === 'loading' || isShuttleTransferOption(option) || getSelectedTransitOption(option)) return;
@@ -46975,22 +46982,22 @@
         return state;
       }
 
-      function scheduleRouteDurationSortRefresh(delayMs) {
-        if (!routeDurationSortOwed || currentSortMode !== 'duration' || routeDurationSortTimer != null) return;
-        routeDurationSortTimer = setTimeout(function() {
-          routeDurationSortTimer = null;
-          if (!routeDurationSortOwed || currentSortMode !== 'duration' ||
+      function scheduleRouteTimesSortRefresh(delayMs) {
+        if (!routeTimesSortOwed || !routeOrderFollowsCardTimes() || routeTimesSortTimer != null) return;
+        routeTimesSortTimer = setTimeout(function() {
+          routeTimesSortTimer = null;
+          if (!routeTimesSortOwed || !routeOrderFollowsCardTimes() ||
               !routeOptionsWrap || !routeOptionsWrap.classList.contains('show') ||
               activeTransitPickerState || (routeSortMenu && !routeSortMenu.hidden) ||
               (routeSteps.step === 'map' && !pcSideOn()) ||   // a phone's trip hides the list; asked again on the way back
               !getCurrentRouteCanonicalOptions().length) return;
-          var state = getRouteDurationsState(getCurrentRouteCanonicalOptions());
+          var state = getRouteTimesState(getCurrentRouteCanonicalOptions());
           if (state === 'loading') return;   // the card that comes next asks again
           if (routeListTouch.down || Date.now() - routeListTouch.at < ROUTE_LIST_TOUCH_REST_MS) {
-            scheduleRouteDurationSortRefresh(ROUTE_LIST_TOUCH_REST_MS);
+            scheduleRouteTimesSortRefresh(ROUTE_LIST_TOUCH_REST_MS);
             return;
           }
-          if (state === 'known') routeDurationSortOwed = false;
+          if (state === 'known') routeTimesSortOwed = false;
           var before = Array.isArray(currentRouteOptions) ? currentRouteOptions : [];
           var displayed = refreshCurrentRouteDisplayedOptions();
           if (displayed.length === before.length && displayed.every(function(option, idx) { return before[idx] === option; })) return;
@@ -47000,6 +47007,33 @@
           });
           returnRouteListTo(place);
         }, delayMs || 60);
+      }
+
+      // What the recommended order goes by. The server knows only the walk, and puts a route whose stop
+      // is a long walk away after the others. In a search with transit it is the arrival the card shows,
+      // and a card on transit is as far away as the walking that is left of it.
+      function getShownRecommend(option) {
+        var recommend = option && option.recommend;
+        if (!recommend || !routeOrderFollowsCardTimes() || isShuttleTransferOption(option)) return recommend || null;
+        var timeline = getActiveRouteTimelineData(option, currentPlaceName || '', !!currentIsDepart);
+        var arrives = timeline && timeline.has_eta ? parseHHMMToMinutes(timeline.end_at) : null;
+        var scoredArrival = parseHHMMToMinutes(recommend.arrive_time);
+        if (arrives == null || scoredArrival == null) return recommend;
+        // The score counts from the time that was searched; the time in the picker may have moved since.
+        var searched = scoredArrival - (Number(recommend.score_min) || 0);
+        var shown = Object.assign({}, recommend, {
+          score_min: (((arrives - searched) % 1440) + 1440) % 1440,
+          total_min: Number(timeline.total_minutes) || 0
+        });
+        var transit = getActiveRouteTransitOption(option);
+        if (transit) {
+          var walkSec = (transit.access_legs || []).reduce(function(total, leg) {
+            return total + (getTransitTimelineConnectorKind(leg && leg.kind) === 'transit' ? 0 : Math.max(0, Number(leg && leg.duration_sec) || 0));
+          }, 0);
+          shown.walk_min = Math.round(walkSec / 60);
+          shown.walk_over_limit = recommendedWalkLimitMinutes() > 0 && shown.walk_min > recommendedWalkLimitMinutes();
+        }
+        return shown;
       }
 
       // Recommended order while the server chooses the number of transfers (transfer_auto_depth):
@@ -47054,16 +47088,24 @@
           // The server scored each route by its arrival; keep that order as more cards load.
           // With a walk limit (recommended_walk_limit_min) the server marks the routes whose
           // stop is farther than the limit; they follow the others.
+          var recommends = new Map();
+          sorted.forEach(function(option) { recommends.set(option, getShownRecommend(option)); });
           var compareRecommended = function(a, b) {
-            var scoreA = a && a.recommend ? Number(a.recommend.score_min) : NaN;
-            var scoreB = b && b.recommend ? Number(b.recommend.score_min) : NaN;
+            var recommendA = recommends.get(a);
+            var recommendB = recommends.get(b);
+            var scoreA = recommendA ? Number(recommendA.score_min) : NaN;
+            var scoreB = recommendB ? Number(recommendB.score_min) : NaN;
             if (isFinite(scoreA) !== isFinite(scoreB)) return isFinite(scoreA) ? -1 : 1;
-            var overA = !!(a && a.recommend && a.recommend.walk_over_limit);
-            var overB = !!(b && b.recommend && b.recommend.walk_over_limit);
+            var overA = !!(recommendA && recommendA.walk_over_limit);
+            var overB = !!(recommendB && recommendB.walk_over_limit);
             if (overA !== overB) return overA ? 1 : -1;
             if (isFinite(scoreA) && scoreA !== scoreB) return scoreA - scoreB;
-            var walkA = a && a.recommend ? Number(a.recommend.walk_min) : 0;
-            var walkB = b && b.recommend ? Number(b.recommend.walk_min) : 0;
+            // The same arrival: the one that leaves later (only where the cards' times are gone by).
+            var totalA = Number(recommendA && recommendA.total_min) || 0;
+            var totalB = Number(recommendB && recommendB.total_min) || 0;
+            if (totalA && totalB && totalA !== totalB) return totalA - totalB;
+            var walkA = recommendA ? Number(recommendA.walk_min) : 0;
+            var walkB = recommendB ? Number(recommendB.walk_min) : 0;
             if (walkA !== walkB) return walkA - walkB;
             var distanceA = Number(a && a.distance_m) || 0;
             var distanceB = Number(b && b.distance_m) || 0;
@@ -47146,7 +47188,7 @@
         routeSortTrigger.setAttribute('aria-expanded', 'false');
         if (restoreFocus) routeSortTrigger.focus({ preventScroll: true });
         scheduleRouteWalkingSortRefresh();
-        scheduleRouteDurationSortRefresh();
+        scheduleRouteTimesSortRefresh();
       }
 
       function positionRouteSortMenu() {
@@ -48098,7 +48140,7 @@
               (transferHasMore ? ROUTE_SEARCH_BATCH_SIZE : 0)
             ) + '개)';
         loadMoreBtn.addEventListener('click', function() {
-          if (currentSortMode === 'duration') routeStepOrder = null;   // the new cards go in among the others
+          if (routeOrderFollowsCardTimes()) routeStepOrder = null;   // the new cards go in among the others
           if (searchCoordinator && typeof searchCoordinator.requestMore === 'function') {
             searchCoordinator.requestMore();
             return;
@@ -48294,7 +48336,7 @@
           currentSortMode,
           currentRouteTimeBasisUsed
         );
-        routeDurationSortOwed = currentSortMode === 'duration' && getRouteDurationsState(options) !== 'known';
+        routeTimesSortOwed = routeOrderFollowsCardTimes() && getRouteTimesState(options) !== 'known';
         scheduleRouteTimeSummaryPrefetch(options, placeName, isDepart);
       }
 
@@ -48806,7 +48848,11 @@
             return Number(item && item.route_id) === Number(currentPinnedRouteId || 0);
           });
           if (!hasPinnedOption) {
-            currentPinnedRouteId = Number(options[0].route_id || 0) || 0;
+            // The first of the list as it is shown.
+            var firstOption = routeOrderFollowsCardTimes()
+              ? getDisplayedRouteOptions(getCurrentRouteCanonicalOptions(), currentSortMode, currentRouteTimeBasisUsed)[0]
+              : options[0];
+            currentPinnedRouteId = Number(firstOption.route_id || 0) || 0;
           }
         } else {
           currentPinnedRouteId = 0;
@@ -51161,7 +51207,7 @@
         if (card) mirrorRouteStepVehicles(card, option);
       }
       // Another departure chosen on a card leaves the cards in their places until they are sorted anew: the one under
-      // the finger would otherwise move away from it. So does 도보 or 대중교통 in the order of time taken.
+      // the finger would otherwise move away from it. So does 도보 or 대중교통 where the order follows the times (routeOrderFollowsCardTimes).
       var routeStepOrder = null;
       function keepRouteStepOrder(displayed) {
         if (!routeStepOrder || !routeSteps.step || routeStepOrder.serial !== routeRequestSerial || routeStepOrder.sort !== currentSortMode) return displayed;
@@ -52161,7 +52207,7 @@
           e.stopPropagation();
           var state = routeStepTransitState(option);
           if (mode || policy || transit || retry || run || time) showRouteForStops();
-          if ((mode || policy || transit || retry) && currentSortMode === 'duration') holdRouteStepOrder();
+          if ((mode || policy || transit || retry) && routeOrderFollowsCardTimes()) holdRouteStepOrder();
           if (mode || policy || transit || more || retry) holdRouteTripRow();
           else if (run || time || line) holdRouteTripRow(option);
           if (mode) {
@@ -52424,7 +52470,7 @@
       if (routeOptionsWrap) ['pointerdown', 'wheel', 'keydown'].forEach(function(type) {
         routeOptionsWrap.addEventListener(type, function() { routeSteps.byHand = true; }, { passive: true, capture: true });
       });
-      // The list is touched (scheduleRouteDurationSortRefresh waits for it).
+      // The list is touched (scheduleRouteTimesSortRefresh waits for it).
       if (routeOptionsWrap) {
         ['pointerdown', 'pointermove', 'wheel'].forEach(function(type) {
           routeOptionsWrap.addEventListener(type, function() {
