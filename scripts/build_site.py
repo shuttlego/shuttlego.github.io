@@ -10,7 +10,8 @@ For deployment this script:
 * also content-hashes the classic scripts/styles index.html loads
   (ads.js, vehicle-positions.js, ...) and rewrites their URLs;
 * stamps `window.__SG_BUILD` (git revision) and `window.__SG_BUILD_TIME`
-  (commit time, unix seconds) for client telemetry and the service worker;
+  (commit time, unix seconds) for client telemetry and the service worker, and
+  `window.__SG_VERSION` (the release tag it is deployed from) for people to read;
 * drops the `dev.config.js` tag (a parser-blocking request that is empty in
   production) and marks the extracted app script `defer`;
 * writes `asset-manifest.json` (build id + hashed asset list) and copies
@@ -31,6 +32,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -95,7 +97,18 @@ def git_commit_time() -> int:
         return int(time.time())
 
 
-def build_index(out: Path, revision: str, minify: bool, build_time: int = 0, keep_dev_config: bool = False) -> dict:
+def release_version() -> str:
+    """The release tag this is built from ("v0.16.11"); empty when HEAD is not a release."""
+    if os.environ.get("GITHUB_REF_TYPE") == "tag":
+        tags = [os.environ.get("GITHUB_REF_NAME", "")]
+    else:
+        tags = subprocess.run(["git", "tag", "--points-at", "HEAD", "--sort=-v:refname"], cwd=ROOT, capture_output=True,
+                              text=True, check=False).stdout.split()
+    return next((tag for tag in tags if re.fullmatch(r"v\d+(\.\d+)+[\w.-]*", tag)), "")
+
+
+def build_index(out: Path, revision: str, minify: bool, build_time: int = 0, keep_dev_config: bool = False,
+                version: str = "") -> dict:
     html = (ROOT / "index.html").read_text(encoding="utf-8")
     report = {"source_bytes": len(html.encode()), "extracted": []}
     if html.count(DEV_CONFIG_TAG) != 1:
@@ -143,7 +156,8 @@ def build_index(out: Path, revision: str, minify: bool, build_time: int = 0, kee
 
     html = re.sub(r"<style\b([^>]*)>(.*?)</style>", extract_style, html, flags=re.S)
     html = re.sub(r"<script\b([^>]*)>(.*?)</script>", extract_script, html, flags=re.S)
-    stamp = f'<script>window.__SG_BUILD={json.dumps(revision)};window.__SG_BUILD_TIME={int(build_time)};</script>'
+    stamp = f'<script>window.__SG_BUILD={json.dumps(revision)};window.__SG_BUILD_TIME={int(build_time)};'
+    stamp += f'window.__SG_VERSION={json.dumps(version)};</script>'
     html = html.replace("<head>", "<head>\n  " + stamp, 1)
     (out / "index.html").write_text(html, encoding="utf-8")
     report["html_bytes"] = len(html.encode())
@@ -165,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="keep the dev.config.js tag (local test of a built page against a Dev backend)")
     parser.add_argument("--revision", default="", help="build id to stamp (default: git HEAD)")
     parser.add_argument("--build-time", type=int, default=0, help="unix seconds to stamp (default: HEAD commit time)")
+    parser.add_argument("--version", default="", help="version to show (default: the release tag on HEAD, if any)")
     args = parser.parse_args(argv)
     out = Path(args.out).resolve()
     if out.exists():
@@ -179,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
         elif src.exists():
             shutil.copy2(src, out / item)
     report = build_index(out, args.revision or git_revision(), not args.no_minify,
-                         args.build_time or git_commit_time(), args.keep_dev_config)
+                         args.build_time or git_commit_time(), args.keep_dev_config, args.version or release_version())
     if args.kill_service_worker:
         (out / "sw.js").write_text(KILL_SERVICE_WORKER, encoding="utf-8")
         report["service_worker"] = "kill"
