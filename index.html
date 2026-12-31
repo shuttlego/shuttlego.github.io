@@ -10251,7 +10251,7 @@
     .route-steps-oneline, .route-trip-back-btn, .route-trip-footer, .route-trip-map-btns,
     .route-line, .route-line-close-btn, .route-line-bar, .route-line-sheet, .route-line-sheet-dim,
     .route-step-body, .route-step-trip, .route-share-gone { display: none; }
-    .route-steps-close-btn, .route-sort-count { display: none; }
+    .route-steps-close-btn, .route-sort-count, .route-more-above { display: none; }
     @media (max-width: 768px) {
       /* Header, step 1: one box, 18px from the screen's edges. Its upper part (.route-mode-header) is white, its
          lower part (.header-left) the grey strip. */
@@ -10342,6 +10342,16 @@
       }
       body.route-steps-list .route-distance-trigger,
       body.route-steps-list .route-distance-popover { display: none !important; }
+      /* "더 찾기" put new routes above what is on the screen (tellNewRoutesAbove). */
+      body.route-steps-list .route-more-above { position: absolute; top: calc(100% + 8px); left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; }
+      .route-more-above button {
+        display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px 0 12px; border: 0; border-radius: 20px; background: #1428a0; color: #fff;
+        font: inherit; font-size: 13.5px; font-weight: 700; box-shadow: 0 4px 14px rgba(15, 23, 42, .28); pointer-events: auto; cursor: pointer; animation: route-more-above-in .24s ease;
+      }
+      .route-more-above button[hidden] { display: none; }
+      .route-more-above svg { width: 18px; height: 18px; }
+      @keyframes route-more-above-in { from { opacity: 0; transform: translateY(-8px); } }
+      @media (prefers-reduced-motion: reduce) { .route-more-above button { animation: none; } }
       /* The site's stops: a sheet drawn all the way up (as .route-line-sheet looks), however few there are or are left
          by a search. A strip of the dark ground stays above it. */
       body.route-steps-list .endpoint-picker-modal {
@@ -14408,6 +14418,7 @@
               <button type="button" class="route-distance-confirm" id="maxDistanceConfirm">확인</button>
             </div>
           </div>
+          <div class="route-more-above" role="status"><button type="button" id="routeMoreAboveBtn" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg><span></span></button></div>
         </div>
         <div class="route-options-wrap" id="routeOptionsWrap"></div>
         <div class="route-line" id="routeLine" hidden></div>
@@ -48353,6 +48364,7 @@
           btn.disabled = true;
           btn.textContent = '불러오는 중...';
         }
+        noteRoutesBeforeMore();
         var lat = parseFloat(lastPlace.y);
         var lng = parseFloat(lastPlace.x);
         var name = currentPlaceName || lastPlace.place_name || '선택한 장소';
@@ -50159,12 +50171,15 @@
       function routeStepsListWrap() {
         return resultsPanel ? resultsPanel.querySelector('.results-list-wrap') : null;
       }
+      function routeListTop(listWrap) {
+        return listWrap.getBoundingClientRect().top + 44;   // the sort bar stays over the list
+      }
       // "더 찾기" draws the whole list again: the list the user has scrolled stays where it was, with the same route
       // at its top, instead of going back to the first one.
       function routeListPlace() {
         var listWrap = routeSteps.byHand && (routeSteps.step === 'list' || (routeSteps.step && pcSideOn())) && !routeLine.view ? routeStepsListWrap() : null;
         if (!listWrap || !(listWrap.scrollTop > 0)) return null;
-        var top = listWrap.getBoundingClientRect().top + 44;   // the sort bar stays over the list
+        var top = routeListTop(listWrap);
         var card = Array.prototype.filter.call(routeOptionsWrap.querySelectorAll('.route-option-card'), function(item) {
           return item.getBoundingClientRect().bottom > top;
         })[0];
@@ -50176,6 +50191,45 @@
         listWrap.scrollTop = place.scroll;
         var card = place.id ? routeOptionsWrap.querySelector('.route-option-card[data-route-id="' + place.id + '"]') : null;
         if (card) listWrap.scrollTop += card.getBoundingClientRect().top - place.top;
+        tellNewRoutesAbove(newRoutesAbove().length);
+      }
+      // A route found by "더 찾기" that belongs before the ones already seen lands above the screen, and on a phone
+      // nothing on it changes. A button under the sort bar says how many did, and goes to the first of them. It is
+      // there until one of them is seen.
+      var routeMoreAboveBtn = document.getElementById('routeMoreAboveBtn');
+      var routesBeforeMore = null, routesToldAbove = 0;
+      function routeCardIds() {
+        return Array.prototype.map.call(routeOptionsWrap.querySelectorAll('.route-option-card'), function(card) { return card.getAttribute('data-route-id'); });
+      }
+      function noteRoutesBeforeMore() {
+        routesBeforeMore = { serial: routeRequestSerial, ids: routeCardIds() };
+        tellNewRoutesAbove(0);
+      }
+      function newRoutesAbove() {
+        var listWrap = routesBeforeMore && routesBeforeMore.serial === routeRequestSerial && routeSteps.step === 'list' && !pcSideOn() ? routeStepsListWrap() : null;
+        if (!listWrap) return [];
+        var top = routeListTop(listWrap);
+        return Array.prototype.filter.call(routeOptionsWrap.querySelectorAll('.route-option-card'), function(card) {
+          return routesBeforeMore.ids.indexOf(card.getAttribute('data-route-id')) < 0 && card.getBoundingClientRect().bottom <= top;
+        });
+      }
+      function tellNewRoutesAbove(count) {
+        routesToldAbove = count;
+        if (!routeMoreAboveBtn) return;
+        if (count) routeMoreAboveBtn.lastChild.textContent = '새로 찾은 노선 ' + count + '개';
+        routeMoreAboveBtn.setAttribute('aria-label', '새로 찾은 노선 ' + count + '개가 위에 있습니다. 눌러서 보기');
+        routeMoreAboveBtn.hidden = !count;
+      }
+      if (routeMoreAboveBtn) {
+        routeMoreAboveBtn.addEventListener('click', function() {
+          var listWrap = routeStepsListWrap(), card = newRoutesAbove()[0];
+          tellNewRoutesAbove(0);
+          if (card) listWrap.scrollTo({ top: listWrap.scrollTop + card.getBoundingClientRect().top - routeListTop(listWrap), behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+        });
+        // A new search and another order go back to the top of the list as well. A route opened on the map does not count.
+        routeStepsListWrap().addEventListener('scroll', function() {
+          if (routesToldAbove && routeSteps.step !== 'map' && newRoutesAbove().length < routesToldAbove) tellNewRoutesAbove(0);
+        }, { passive: true });
       }
       // The trip of the route on the map is drawn in this card: on a phone alone in its sheet, on a PC in the list, where
       // the card can be folded again (routeSteps.open: the route whose card is open).
