@@ -154,7 +154,41 @@
       (function installBootShim() {
         if (!window.fetch || !window.Promise) return;
         var apiBase = ENV.API_BASE;
-        var shimFetch = window.fetch.bind(window);
+        var netFetch = window.fetch.bind(window);
+        // The server may refuse a data read that carries neither a login nor a visitor cookie it signed
+        // (bot_rules.py, no_visitor_cookie). Opening the page gives the cookie, but a login that ends while
+        // the page is open leaves none. Get one the same way, once for all the reads waiting for it, and send
+        // the read again. A browser that keeps no cookies is refused again; then leave it at that for a minute.
+        var COOKIE_RETRY_MS = 60000;
+        var cookieAsk = null, cookieRetryAt = 0;
+        function askVisitorCookie() {
+          if (!bootSettled) return bootPromise;  // the opening request is still on its way and brings it
+          if (!cookieAsk) {
+            var done = function() { setTimeout(function() { cookieAsk = null; }, 5000); };
+            // Without a site the answer leaves out the home feed and the ads.
+            cookieAsk = netFetch(apiBase + '/api/bootstrap?layout=mobile', { credentials: 'include' }).then(done, done);
+          }
+          return cookieAsk;
+        }
+        function wantsVisitorCookie(url, res) {
+          if (res.status !== 403 || typeof url !== 'string' || url.indexOf(apiBase + '/api/') !== 0) return Promise.resolve(false);
+          return res.clone().json().then(function(body) { return !!body && body.code === 'visitor_cookie_required'; }, function() { return false; });
+        }
+        function shimFetch(input, init) {
+          return netFetch(input, init).then(function(res) {
+            if (res.status !== 403 || Date.now() < cookieRetryAt) return res;
+            return wantsVisitorCookie(input, res).then(function(wanted) {
+              if (!wanted) return res;
+              return askVisitorCookie().then(function() { return netFetch(input, init); }).then(function(again) {
+                return wantsVisitorCookie(input, again).then(function(refused) {
+                  if (refused) cookieRetryAt = Date.now() + COOKIE_RETRY_MS;
+                  tEvent(refused ? 'visitor_cookie_refused' : 'visitor_cookie_renewed');
+                  return again;
+                });
+              });
+            });
+          });
+        }
         var COALESCE = /^\/api\/(ads|home|sites|app-config|auth\/providers|auth\/me|vehicle-positions\/config|notices\/hint|shuttle\/day-types)$/;
         var WINDOW_MS = 2000;
         var recent = {};
@@ -49623,6 +49657,12 @@
           .then(function(r) { return r.json(); })
           .then(function(data) {
             if (requestId !== placeSearchRequestSerial) return;
+            if (data && data.code === 'visitor_cookie_required') {
+              // This browser keeps no cookies (shimFetch above asked twice): say so, not "no such place".
+              showPlaceResultsView();
+              showEmptyResults(data.error);
+              return;
+            }
             markPlaceHistorySearched(q);
             places = (data.documents || []).map(function(doc) {
               var copied = Object.assign({}, doc || {});
